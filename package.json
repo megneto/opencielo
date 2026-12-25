@@ -1,0 +1,22 @@
+{
+  "name": "opencielo-wallet-monitor",
+  "version": "0.6.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/desktop.js",
+    "keys:setup": "node scripts/setup.js",
+    "keys:check": "node --env-file-if-exists=.env scripts/check-keys.js",
+    "test": "node --test",
+    "bench": "node scripts/bench.js",
+    "smoke": "node scripts/smoke.js",
+    "tg:check": "node --env-file-if-exists=.env scripts/telegram.js",
+    "tg:test": "node --env-file-if-exists=.env scripts/telegram.js --send-test",
+    "cloud:prepare": "node --env-file-if-exists=.env scripts/cloud-prepare.js",
+    "backup": "node --env-file-if-exists=.env scripts/backup.js"
+  }
+}

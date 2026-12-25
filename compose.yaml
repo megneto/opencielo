@@ -1,0 +1,26 @@
+services:
+  opencielo:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "4317"
+      DATA_DIR: /app/data
+      TEAM_PASSWORD: ${TEAM_PASSWORD:?Set a strong TEAM_PASSWORD in .env}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4317/api/status',{headers:{Authorization:'Basic '+Buffer.from('team:'+process.env.TEAM_PASSWORD).toString('base64')}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      start_period: 5s
+      timeout: 6s
+      retries: 3
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "2"
+    ports:
+      - "127.0.0.1:4317:4317"
+    volumes:
+      - opencielo_data:/app/data
+volumes:
+  opencielo_data:

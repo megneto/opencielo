@@ -1,0 +1,16 @@
+.env
+.opencielo.dpapi*
+.env.*
+!.env.example
+data/
+*.sqlite*
+node_modules/
+*.log
+*.csv
+.DS_Store
+.wrangler/
+.dev.vars*
+cloudflare/private/
+private-backups/
+*.tgz
+*.zip

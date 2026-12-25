@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>opencielo · 钱包监控</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <aside>
+      <a class="brand" href="#feed"><img src="/mark.svg" width="33" alt="" />opencielo</a>
+      <nav id="nav"></nav>
+      <details id="library">
+        <summary>分组与筛选</summary>
+        <section id="groups"></section>
+      </details>
+      <div id="bottom"></div>
+      <button type="button" class="bare square" id="theme" data-act="theme"></button>
+    </aside>
+    <main>
+      <header id="title"></header>
+      <div id="banner"></div>
+      <div id="tools"></div>
+      <div id="liveNotice" role="status" hidden></div>
+      <div id="view"><div class="empty">正在连接本机服务…</div></div>
+    </main>
+    <dialog></dialog>
+    <div id="toast" role="status" hidden></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
