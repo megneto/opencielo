@@ -7,7 +7,7 @@ import { decode, TRANSFER, APPROVAL, scan } from '../src/evm.js'
 import { subscriptions, fetchHit } from '../src/alchemy.js'
 import { decodeSol, repairIndexed } from '../src/sol.js'
 import { deliver } from '../src/telegram.js'
-import { parseCSV, chainType, matches } from '../web/shared.js'
+import { parseCSV, reviewCSV, chainType, matches } from '../web/shared.js'
 
 const a = '0x' + 'ab'.repeat(20),
   b = '0x' + 'cd'.repeat(20)
@@ -40,6 +40,26 @@ test('CSV, mixed case, quoted label, tabs, invalid address', () => {
   assert.deepEqual(rows[0], { address: a, label: 'a, "b"', group: 'red' })
   assert.equal(rows[1].address, sol)
   assert.throws(() => parseCSV(a + '\n0x42'), /2/)
+})
+test('Cielo import previews every issue and excludes Alerts from the group', () => {
+  const tron = 'T' + 'A'.repeat(33)
+  const csv = ['\uFEFFWallet,Label,List name,Alerts', a + ',"a,b",,Bot #Free', '', sol + ',s,list,',
+    tron + ',unsupported,,Bot', a.toUpperCase().replace('0X', '0x') + ',again,,',
+    '0x42,broken', sol + ',"open', a + ',' + 'a'.repeat(65), a + ',ok,' + 'x'.repeat(41)].join('\r\n')
+  const preview = reviewCSV(csv, '', [a])
+  assert.deepEqual(preview.issues.map(x => x.line), [5, 7, 8, 9, 10])
+  assert.match(preview.issues[0].problem, /TRON/)
+  assert.match(preview.issues[2].problem, /引号/)
+  assert.equal(preview.rows[0].group, '')
+  assert.equal(preview.rows[0].label, 'a,b')
+  assert.equal(preview.rows[1].group, 'list')
+  assert.equal(preview.duplicates, 2)
+  assert.equal(preview.additions, 1)
+  assert.equal(preview.evm, 2)
+  assert.equal(preview.sol, 1)
+  assert.equal(reviewCSV(csv, 'team').rows[1].group, 'team')
+  assert.throws(() => parseCSV(csv), /第 5 行/)
+  assert.equal(reviewCSV(tron).additions, 0)
 })
 test('exact units and missing decimals', () => {
   assert.equal(units(123000000000000000001n, 18), '123.000000000000000001')
@@ -368,4 +388,359 @@ test('indexed owner-only SPL repair follows pagination and returns a durable slo
   )
   assert.deepEqual(sigs, ['a', 'b'])
   assert.equal(cursor.slot, 270)
+})
+test('router/cross-chain swaps, Flap dividends, and Aave borrow/repay are classified accurately', async () => {
+  const bscUsdc = '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d'
+  const meme = '0x1e3b06b979879c7f28cd21b8c04a8ffdfdd07777'
+  const pfRouter = '0x836b336fca26913176efc45a5a6e5e72cd7bd13b'
+  const relayRouter = '0x0729e2a4716d9f7dd17858d5d504426d228697f7'
+  const flapDist = '0x12ff3eca831cc78c1c96729ce52e7a95f0ae1452'
+  const solver = '0xf70da97812cb96acdf810712aa562db8dfa3dbef'
+  const v4Pool = '0x28e2ea090877bf75740558f6bfb36a5ffee9e9df'
+  const aavePool = '0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2'
+  const sym = async (id) =>
+    id === bscUsdc ? { d: 18, symbol: 'USDC' } : { d: 18, symbol: 'MEME' }
+
+  // 1. Settlement swap sell via PF router (outflow meme -> router receives USDC after Uniswap V4 Swap)
+  const sellRc = {
+    ...rc,
+    logs: [
+      log(meme, a, pfRouter, 4622972n * 10n ** 18n),
+      { address: v4Pool, topics: ['0x40e9cecb9f5f1f1c5b9c97dec2917b7ee92e57ba5563708daca94dd84ad7112f'], data: '0x' },
+      log(bscUsdc, v4Pool, pfRouter, 1478n * 10n ** 18n),
+    ],
+  }
+  const [sellEv] = await decode('bsc', new Set([a]), { from: b, to: a, value: '0x0', input: '0x' }, sellRc, time, sym)
+  assert.equal(sellEv.kind, 'sell')
+  assert.equal(sellEv.protocol, 'PF')
+  assert.equal(sellEv.peerLabel, 'PF 结算路由')
+  assert.equal(sellEv.legs.length, 2)
+  assert.equal(sellEv.legs[0].symbol, 'MEME')
+  assert.equal(sellEv.legs[1].symbol, 'USDC')
+  assert.equal(sellEv.legs[1].amount, '1478')
+  assert.equal(sellEv.legs[1].inferred, true)
+
+  // 2. Cross-chain solver swap buy via RelayRouter (solver sends USDC -> RelayRouter -> wallet gets MEME)
+  const buyRc = {
+    ...rc,
+    logs: [
+      log(bscUsdc, solver, relayRouter, 2993n * 10n ** 18n),
+      { address: v4Pool, topics: ['0x40e9cecb9f5f1f1c5b9c97dec2917b7ee92e57ba5563708daca94dd84ad7112f'], data: '0x' },
+      log(meme, relayRouter, a, 9620657n * 10n ** 18n),
+    ],
+  }
+  const [buyEv] = await decode('bsc', new Set([a]), { from: solver, to: relayRouter, value: '0x0', input: '0x' }, buyRc, time, sym)
+  assert.equal(buyEv.kind, 'buy')
+  assert.equal(buyEv.protocol, 'Relay')
+  assert.equal(buyEv.peerLabel, 'Relay Router')
+  assert.equal(buyEv.legs.length, 2)
+  assert.equal(buyEv.legs[0].symbol, 'USDC')
+  assert.equal(buyEv.legs[0].amount, '-2993')
+  assert.equal(buyEv.legs[1].symbol, 'MEME')
+
+  // 3. Flap dividend distribution -> claim (分红/领奖)
+  const claimRc = {
+    ...rc,
+    logs: [
+      log(meme, flapDist, a, 17n * 10n ** 16n),
+      {
+        address: flapDist,
+        topics: ['0xb4f84034f421f03a9c4364810c8787355d32df2e0d63d0f568bf54ea91736db8', topic(meme)],
+        data: '0x000000000000000000000000' + a.slice(2),
+      },
+    ],
+  }
+  const [claimEv] = await decode('bsc', new Set([a]), { from: b, to: flapDist, value: '0x0', input: '0x' }, claimRc, time, sym)
+  assert.equal(claimEv.kind, 'claim')
+  assert.equal(claimEv.peerLabel, 'Flap 分红合约')
+
+  // 4. Aave V3 Borrow & Repay
+  const borrowTopic = '0x' + (await import('../src/vendor/js-sha3.cjs')).default.keccak256('Borrow(address,address,address,uint256,uint8,uint256,uint16)')
+  const repayTopic = '0x' + (await import('../src/vendor/js-sha3.cjs')).default.keccak256('Repay(address,address,address,uint256,bool)')
+  const borrowRc = {
+    ...rc,
+    logs: [
+      log(usd, aavePool, a, 5000000000n),
+      { address: aavePool, topics: [borrowTopic], data: '0x' },
+    ],
+  }
+  const [borrowEv] = await decode('eth', new Set([a]), { from: a, to: aavePool, value: '0x0', input: '0x' }, borrowRc, time, lookup)
+  assert.equal(borrowEv.kind, 'borrow')
+  assert.equal(borrowEv.protocol, 'Aave V3')
+
+  const repayRc = {
+    ...rc,
+    logs: [
+      log(usd, a, aavePool, 5000000000n),
+      { address: aavePool, topics: [repayTopic], data: '0x' },
+    ],
+  }
+  const [repayEv] = await decode('eth', new Set([a]), { from: a, to: aavePool, value: '0x0', input: '0x' }, repayRc, time, lookup)
+  assert.equal(repayEv.kind, 'repay')
+  assert.equal(repayEv.protocol, 'Aave V3')
+})
+test('token icons match strictly by chain + contract and flag spoofed symbols', async () => {
+  const { tokenIcon, verifiedIconKey, isSpoofToken } = await import('../web/art.js')
+  assert.equal(verifiedIconKey('eth', 'native'), 'ETH')
+  assert.equal(verifiedIconKey('eth', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'), 'USDC')
+  assert.equal(isSpoofToken('eth', 'native', 'ETH'), false)
+  assert.equal(isSpoofToken('eth', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', 'USDC'), false)
+  // Fake ETH and fake USDC contracts must NEVER get official icons
+  const fakeEth = '0x0923a3c1c705cd1ecda3d5c4e8c91d395d02f4db'
+  const fakeUsdc = '0x1111111111111111111111111111111111111111'
+  assert.equal(verifiedIconKey('eth', fakeEth), '')
+  assert.equal(verifiedIconKey('eth', fakeUsdc), '')
+  assert.equal(verifiedIconKey('bsc', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'), '')
+  assert.equal(isSpoofToken('eth', fakeEth, 'ETH'), true)
+  assert.equal(isSpoofToken('eth', fakeUsdc, 'USDC'), true)
+  assert.equal(isSpoofToken('eth', fakeEth, 'Е\u206fΤН\u206f'), true)
+  assert(!tokenIcon('eth', fakeEth, 'ETH').includes('#627ff1'))
+  assert(!tokenIcon('eth', fakeUsdc, 'USDC').includes('#2677cd'))
+  assert(tokenIcon('eth', 'native', 'ETH').includes('#627ff1'))
+  assert(tokenIcon('eth', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', 'USDC').includes('#2677cd'))
+  // HyperEVM & Robinhood official tokens
+  assert.equal(verifiedIconKey('hyper', 'native'), 'HYPE')
+  assert.equal(verifiedIconKey('hyper', '0x5555555555555555555555555555555555555555'), 'HYPE')
+  assert.equal(verifiedIconKey('hyper', '0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb'), 'USDT')
+  assert.equal(verifiedIconKey('robin', '0x5fc5360d0400a0fd4f2af552add042d716f1d168'), 'USDG')
+  assert.equal(isSpoofToken('robin', fakeUsdc, 'USDG'), true)
+})
+test('per-wallet custom chains filter watchlists across HyperEVM and Robinhood', () => {
+  const db = open(':memory:', () => {}, false)
+  db.update('add', {
+    rows: [
+      { address: a, label: 'custom', chains: ['eth', 'robin'] },
+      { address: b, label: 'all_evm' },
+      { address: sol, label: 'solana_w' },
+    ],
+  })
+  assert.equal(db.watch('eth').has(a), true)
+  assert.equal(db.watch('robin').has(a), true)
+  assert.equal(db.watch('hyper').has(a), false)
+  assert.equal(db.watch('bsc').has(a), false)
+  for (const c of ['eth', 'bsc', 'base', 'arb', 'hyper', 'robin']) {
+    assert.equal(db.watch(c).has(b), true)
+  }
+  assert.equal(db.watch('sol').has(sol), true)
+  assert.equal(db.watch('hyper').has(sol), false)
+  db.update('chains', { addresses: [b], chains: ['hyper', 'robin'] })
+  assert.equal(db.watch('hyper').has(b), true)
+  assert.equal(db.watch('eth').has(b), false)
+  assert.equal(db.commit(null, null, [{ ...ev, chain: 'bsc', address: a, hash: 'skip1' }]), 0)
+  assert.equal(db.commit(null, null, [{ ...ev, chain: 'robin', address: a, hash: 'ok1' }]), 1)
+  db.close()
+})
+test('Solana deep decoder classifies Pump.fun, Jupiter, Kamino, Meteora and peer transfers', () => {
+  const memeMint = 'Meme111111111111111111111111111111111111111'
+  const usdcMint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+  const wsolMint = 'So11111111111111111111111111111111111111112'
+  const wallet = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU'
+  const peerAddr = '9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin'
+
+  // 1. Pump.fun buy via WSOL with 0.002 SOL ATA rent dust stripped -> buy
+  const pumpTx = {
+    slot: 100,
+    blockTime: time,
+    transaction: {
+      signatures: ['sigPump'],
+      message: {
+        accountKeys: [{ pubkey: wallet }, { pubkey: '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P' }],
+        instructions: [],
+      },
+    },
+    meta: {
+      fee: 5000,
+      preBalances: [5_000_000_000, 0],
+      postBalances: [4_997_955_000, 0], // -2,040,000 lamports (~0.00204 SOL rent)
+      preTokenBalances: [{ owner: wallet, mint: wsolMint, uiTokenAmount: { amount: '1000000000', decimals: 9 } }],
+      postTokenBalances: [
+        { owner: wallet, mint: wsolMint, uiTokenAmount: { amount: '0', decimals: 9 } },
+        { owner: wallet, mint: memeMint, uiTokenAmount: { amount: '500000000', decimals: 6 } },
+      ],
+      logMessages: [
+        'Program 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P invoke [1]',
+        'Program log: Instruction: Buy',
+      ],
+    },
+  }
+  const e1 = decodeSol(wallet, pumpTx)
+  assert.equal(e1.kind, 'buy')
+  assert.equal(e1.protocol, 'Pump.fun')
+  assert.equal(e1.peerLabel, 'Pump.fun')
+  assert.equal(e1.legs.length, 2)
+
+  // 2. Kamino Lend borrow
+  const kaminoTx = {
+    slot: 101,
+    blockTime: time,
+    transaction: {
+      signatures: ['sigKamino'],
+      message: {
+        accountKeys: [{ pubkey: wallet }, { pubkey: 'KLend2g3cP87fffoy8q1mQqGKjrxjC8boSyAYavgmjD' }],
+        instructions: [],
+      },
+    },
+    meta: {
+      fee: 5000,
+      preBalances: [1_000_000_000, 0],
+      postBalances: [999_995_000, 0],
+      preTokenBalances: [],
+      postTokenBalances: [{ owner: wallet, mint: usdcMint, uiTokenAmount: { amount: '250000000', decimals: 6 } }],
+      logMessages: [
+        'Program KLend2g3cP87fffoy8q1mQqGKjrxjC8boSyAYavgmjD invoke [1]',
+        'Program log: Instruction: BorrowObligationLiquidity',
+      ],
+    },
+  }
+  const e2 = decodeSol(wallet, kaminoTx)
+  assert.equal(e2.kind, 'borrow')
+  assert.equal(e2.protocol, 'Kamino')
+
+  // 3. Meteora DLMM AddLiquidity -> lp_add
+  const lpTx = {
+    slot: 102,
+    blockTime: time,
+    transaction: {
+      signatures: ['sigLp'],
+      message: {
+        accountKeys: [{ pubkey: wallet }, { pubkey: 'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo' }],
+        instructions: [],
+      },
+    },
+    meta: {
+      fee: 5000,
+      preBalances: [2_000_000_000, 0],
+      postBalances: [1_000_000_000 - 5000, 0],
+      preTokenBalances: [],
+      postTokenBalances: [],
+      logMessages: ['Program log: Instruction: AddLiquidityByStrategy'],
+    },
+  }
+  const e3 = decodeSol(wallet, lpTx)
+  assert.equal(e3.kind, 'lp_add')
+  assert.equal(e3.protocol, 'Meteora')
+
+  // 4. Plain transfer peer extraction
+  const xferTx = {
+    slot: 103,
+    blockTime: time,
+    transaction: {
+      signatures: ['sigXfer'],
+      message: {
+        accountKeys: [{ pubkey: wallet }, { pubkey: peerAddr }],
+        instructions: [{ parsed: { type: 'transfer', info: { source: wallet, destination: peerAddr, lamports: 100000000 } } }],
+      },
+    },
+    meta: {
+      fee: 5000,
+      preBalances: [1_000_000_000, 0],
+      postBalances: [899_995_000, 100_000_000],
+      preTokenBalances: [],
+      postTokenBalances: [],
+    },
+  }
+  const e4 = decodeSol(wallet, xferTx)
+  assert.equal(e4.kind, 'out')
+  assert.equal(e4.peer, peerAddr)
+})
+test('New Trades, Multi Buys, MC/Age filters, multi-kind and spam suppression work end-to-end', async () => {
+  const db = open(':memory:', () => {}, true)
+  db.update('add', { rows: [{ address: a, label: 'w1' }, { address: b, label: 'w2' }] })
+  const tokenAddr = '0x9999999999999999999999999999999999999999'
+  const fakeEth = '0x0923a3c1c705cd1ecda3d5c4e8c91d395d02f4db'
+  const t0 = Math.floor(Date.now() / 1000) + 10
+  const buy1 = {
+    chain: 'eth',
+    hash: 'b1',
+    address: a,
+    kind: 'buy',
+    legs: [
+      { id: usd, symbol: 'USDC', amount: '-500', quote: true },
+      { id: tokenAddr, symbol: 'ALPHA', amount: '10000', quote: false },
+    ],
+    time: t0,
+    height: 10,
+    usd: 500,
+    tokenMeta: { id: tokenAddr, mc: 320000, created: t0 - 3600 * 5, liquidity: 50000, dex: 'uniswap' },
+  }
+  const buy2 = { ...buy1, hash: 'b2', time: t0 + 10, height: 11 } // repeat buy by wallet a
+  const buy3 = { ...buy1, hash: 'b3', address: b, time: t0 + 20, height: 12 } // wallet b buys same token -> multiBuys=2
+  const spoofEv = {
+    chain: 'eth',
+    hash: 'sp1',
+    address: a,
+    kind: 'out',
+    legs: [{ id: fakeEth, symbol: 'ETH', amount: '-100' }],
+    time: t0 + 30,
+    height: 13,
+    usd: null,
+  }
+  const dustEv = {
+    chain: 'eth',
+    hash: 'd1',
+    address: a,
+    kind: 'in',
+    legs: [{ id: 'native', symbol: 'ETH', amount: '0.000000001' }],
+    time: t0 + 35,
+    height: 14,
+    usd: 0.000003,
+  }
+  db.commit(null, null, [buy1, buy2, buy3, spoofEv, dustEv])
+  // New trades (only first buy per wallet: buy1 and buy3)
+  const newT = db.feed({ newTrades: '1' }).items
+  assert.deepEqual(newT.map((x) => x.hash).sort(), ['b1', 'b3'])
+  // Multi buys (2 distinct wallets bought tokenAddr within 24h)
+  const multiT = db.feed({ multiBuys: '1' }).items
+  assert.equal(multiT.length, 3)
+  assert.equal(multiT[0].multiBuys, 2)
+  // Spam filter hides spoofEv and dustEv
+  assert.equal(db.feed({ hideSpam: '1' }).items.length, 3)
+  assert.equal(db.feed({ hideSpam: '0' }).items.length, 5)
+  // MC + Token Age + multi-kind filter
+  assert.equal(db.feed({ kind: 'buy,sell', minMc: 100000, maxMc: 500000, maxAge: 24 }).items.length, 3)
+  assert.equal(db.feed({ maxAge: 2 }).items.length, 0)
+  // Pricing attaches DexScreener tokenMeta (MC + created) even when DefiLlama prices the USDC quote leg
+  const swapEv = {
+    chain: 'eth',
+    hash: 'p1',
+    address: a,
+    kind: 'buy',
+    legs: [
+      { id: usd, symbol: 'USDC', amount: '-100', quote: true },
+      { id: tokenAddr, symbol: 'ALPHA', amount: '500', quote: false },
+    ],
+    time: Math.floor(Date.now() / 1000) - 5,
+    height: 15,
+    usd: null,
+  }
+  await price([swapEv], async (url) => {
+    if (url.includes('coins.llama.fi')) {
+      return { ok: true, json: async () => ({ coins: { ['ethereum:' + usd]: { price: 1, timestamp: swapEv.time } } }) }
+    }
+    if (url.includes('api.dexscreener.com')) {
+      return {
+        ok: true,
+        json: async () => [
+          {
+            chainId: 'ethereum',
+            baseToken: { address: tokenAddr, symbol: 'ALPHA' },
+            quoteToken: { address: usd },
+            priceUsd: '0.2',
+            liquidity: { usd: 80000 },
+            volume: { h1: 20000, m5: 500 },
+            pairAddress: '0xpair',
+            dexId: 'uniswap',
+            marketCap: 450000,
+            fdv: 450000,
+            pairCreatedAt: (swapEv.time - 7200) * 1000,
+          },
+        ],
+      }
+    }
+    return { ok: false, status: 404 }
+  })
+  assert.equal(swapEv.usd, 100)
+  assert.equal(swapEv.tokenMeta?.mc, 450000)
+  assert.equal(swapEv.tokenMeta?.created, swapEv.time - 7200)
+  db.close()
 })

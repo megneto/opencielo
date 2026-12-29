@@ -4,8 +4,13 @@ import {
   addressOf,
   matches,
   networks,
+  actions,
   transferActions,
   isAllowance,
+  normalizeWalletChains,
+  primaryTokenId,
+  isSpamEvent,
+  isSpoofToken,
 } from '../web/shared.js'
 import { randomUUID } from 'node:crypto'
 import { eligible } from './prices.js'
@@ -29,12 +34,14 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
   sql.exec(`PRAGMA journal_mode=WAL;
     PRAGMA foreign_keys=ON;
     PRAGMA busy_timeout=3000;
-    CREATE TABLE IF NOT EXISTS wallets(address TEXT PRIMARY KEY,label TEXT,grp TEXT,paused INTEGER,since INTEGER);
+    CREATE TABLE IF NOT EXISTS wallets(address TEXT PRIMARY KEY,label TEXT,grp TEXT,paused INTEGER,since INTEGER,chains TEXT DEFAULT '');
     CREATE TABLE IF NOT EXISTS cursors(key TEXT PRIMARY KEY,value TEXT);
     CREATE TABLE IF NOT EXISTS rules(id TEXT PRIMARY KEY,config TEXT);
     CREATE TABLE IF NOT EXISTS events(
       id INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT REFERENCES wallets ON DELETE CASCADE,
-      chain TEXT,hash TEXT,height INTEGER,time INTEGER,kind TEXT,usd REAL,detail TEXT,UNIQUE(address,chain,hash));
+      chain TEXT,hash TEXT,height INTEGER,time INTEGER,kind TEXT,usd REAL,detail TEXT,
+      token_id TEXT DEFAULT '',mc REAL,token_created INTEGER,spam INTEGER DEFAULT 0,first_buy INTEGER DEFAULT 0,
+      UNIQUE(address,chain,hash));
     CREATE INDEX IF NOT EXISTS recent ON events(time DESC,id DESC);
     CREATE INDEX IF NOT EXISTS wallet_time ON events(address,time DESC);
     CREATE INDEX IF NOT EXISTS network_height ON events(chain,height);
@@ -44,6 +51,66 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
     CREATE INDEX IF NOT EXISTS price_due ON price_jobs(due,id);
     CREATE INDEX IF NOT EXISTS incoming_due ON incoming(chain,due);
     CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY REFERENCES events ON DELETE CASCADE,attempt INTEGER,due INTEGER);`)
+  // Safe additive migrations for existing databases
+  const walletCols = new Set(sql.prepare('PRAGMA table_info(wallets)').all().map((c) => c.name))
+  if (!walletCols.has('chains')) sql.exec("ALTER TABLE wallets ADD COLUMN chains TEXT DEFAULT ''")
+  const eventCols = new Set(sql.prepare('PRAGMA table_info(events)').all().map((c) => c.name))
+  let needBackfill = false
+  if (!eventCols.has('token_id')) {
+    sql.exec("ALTER TABLE events ADD COLUMN token_id TEXT DEFAULT ''")
+    needBackfill = true
+  }
+  if (!eventCols.has('mc')) sql.exec('ALTER TABLE events ADD COLUMN mc REAL')
+  if (!eventCols.has('token_created')) sql.exec('ALTER TABLE events ADD COLUMN token_created INTEGER')
+  if (!eventCols.has('spam')) {
+    sql.exec('ALTER TABLE events ADD COLUMN spam INTEGER DEFAULT 0')
+    needBackfill = true
+  }
+  if (!eventCols.has('first_buy')) {
+    sql.exec('ALTER TABLE events ADD COLUMN first_buy INTEGER DEFAULT 0')
+    needBackfill = true
+  }
+  sql.exec(`CREATE INDEX IF NOT EXISTS events_buy_token ON events(kind,chain,token_id,time DESC);
+    CREATE INDEX IF NOT EXISTS events_wallet_token ON events(address,kind,chain,token_id,time ASC);`)
+  function eventFields(e, pricePending = false) {
+    const tokenId = primaryTokenId(e)
+    const mc = e.tokenMeta?.mc ?? e.pricePool?.mc ?? null
+    const tokenCreated = e.tokenMeta?.created ?? e.pricePool?.created ?? null
+    const spam = isSpamEvent(e, pricePending) ? 1 : 0
+    return { tokenId, mc, tokenCreated, spam }
+  }
+  if (needBackfill) {
+    sql.exec('BEGIN IMMEDIATE')
+    try {
+      const seenBuys = new Set()
+      const upd = sql.prepare(
+        'UPDATE events SET token_id=?,mc=?,token_created=?,spam=?,first_buy=? WHERE id=?',
+      )
+      for (const row of sql
+        .prepare('SELECT id,address,chain,kind,detail FROM events ORDER BY time ASC,id ASC')
+        .all()) {
+        try {
+          const d = JSON.parse(row.detail)
+          const f = eventFields(d, false)
+          let firstBuy = 0
+          if (row.kind === 'buy' && f.tokenId) {
+            const bk = row.address + ':' + row.chain + ':' + f.tokenId
+            if (!seenBuys.has(bk)) {
+              seenBuys.add(bk)
+              firstBuy = 1
+            }
+          }
+          upd.run(f.tokenId, f.mc, f.tokenCreated, f.spam, firstBuy, row.id)
+        } catch {
+          /* skip malformed row */
+        }
+      }
+      sql.exec('COMMIT')
+    } catch (e) {
+      sql.exec('ROLLBACK')
+      throw e
+    }
+  }
   const statements = new Map()
   function q(s) {
     if (!statements.has(s)) statements.set(s, sql.prepare(s))
@@ -64,9 +131,11 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
   let wallets, rules
   function refresh() {
     wallets = new Map(
-      q('SELECT address,label,grp AS "group",paused,since FROM wallets ORDER BY rowid DESC')
+      q(
+        'SELECT address,label,grp AS "group",paused,since,COALESCE(chains,\'\') AS chains FROM wallets ORDER BY rowid DESC',
+      )
         .all()
-        .map((w) => [w.address, w]),
+        .map((w) => [w.address, { ...w, chains: w.chains ? w.chains.split(',').filter(Boolean) : [] }]),
     )
     rules = q('SELECT config FROM rules ORDER BY rowid DESC')
       .all()
@@ -86,25 +155,37 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
           check(chainType(a), '无效的钱包地址')
           const label = str(row.label, 64),
             g = str(row.group, 40)
+          const hasChains = row.chains !== undefined
+          const chains = hasChains ? normalizeWalletChains(a, row.chains) : []
+          check(chains !== null, '无效的监控网络')
           if (op === 'edit') {
             check(wallets.has(a), '钱包已不存在')
-            count += q('UPDATE wallets SET label=?,grp=? WHERE address=?').run(label, g, a).changes
-          } else
-            count += q('INSERT OR IGNORE INTO wallets VALUES(?,?,?,0,?)').run(
-              a,
+            const nextChains = hasChains
+              ? chains.join(',')
+              : (wallets.get(a).chains || []).join(',')
+            count += q('UPDATE wallets SET label=?,grp=?,chains=? WHERE address=?').run(
               label,
               g,
-              now(),
+              nextChains,
+              a,
             ).changes
+          } else
+            count += q(
+              'INSERT OR IGNORE INTO wallets(address,label,grp,paused,since,chains) VALUES(?,?,?,0,?,?)',
+            ).run(a, label, g, now(), chains.join(',')).changes
         }
-      } else if (['delete', 'pause', 'resume', 'group'].includes(op)) {
+      } else if (['delete', 'pause', 'resume', 'group', 'chains'].includes(op)) {
         check(Array.isArray(b.addresses) && b.addresses.length)
         for (const a of b.addresses) {
           if (!wallets.has(a)) continue
           if (op === 'delete') q('DELETE FROM wallets WHERE address=?').run(a)
           else if (op === 'group')
             q('UPDATE wallets SET grp=? WHERE address=?').run(str(b.group, 40), a)
-          else if (op === 'pause') q('UPDATE wallets SET paused=1 WHERE address=?').run(a)
+          else if (op === 'chains') {
+            const chains = normalizeWalletChains(a, b.chains)
+            check(chains !== null, '无效的监控网络')
+            q('UPDATE wallets SET chains=? WHERE address=?').run(chains.join(','), a)
+          } else if (op === 'pause') q('UPDATE wallets SET paused=1 WHERE address=?').run(a)
           else q('UPDATE wallets SET paused=0,since=? WHERE address=? AND paused=1').run(now(), a)
           if (op === 'delete' || op === 'pause')
             q('DELETE FROM cursors WHERE key=?').run('sol:' + a)
@@ -149,6 +230,7 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
       w.paused ||
       e.historical ||
       isAllowance(e) ||
+      e.legs?.some((l) => isSpoofToken(e.chain, l.id, l.symbol)) ||
       !rules.some((r) => r.enabled && matches({ ...e, group: w.group }, r))
     )
       return false
@@ -189,7 +271,10 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
           )
           continue
         }
-        q('UPDATE events SET usd=?,detail=? WHERE id=?').run(e.usd, JSON.stringify(e), id)
+        const ef = eventFields(e, false)
+        q(
+          'UPDATE events SET usd=?,detail=?,token_id=?,mc=?,token_created=?,spam=? WHERE id=?',
+        ).run(e.usd, JSON.stringify(e), ef.tokenId, ef.mc, ef.tokenCreated, ef.spam, id)
         q('DELETE FROM price_jobs WHERE id=?').run(id)
         changed++
       }
@@ -215,6 +300,7 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
       for (const e of events) {
         const w = wallets.get(e.address)
         if (!w || w.paused || w.since > e.time) continue
+        if (w.chains?.length && !w.chains.includes(e.chain)) continue
         const stored = JSON.stringify({
           ...e,
           firstSeen: Date.now(),
@@ -226,13 +312,37 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
                 ? 'Solana 采集'
                 : '区块扫描',
         })
+        const willPrice = pricing && eligible(e)
+        const ef = eventFields(e, willPrice)
+        const firstBuy =
+          e.kind === 'buy' &&
+          ef.tokenId &&
+          !q(
+            "SELECT 1 FROM events WHERE address=? AND kind='buy' AND chain=? AND token_id=? AND time<=? LIMIT 1",
+          ).get(e.address, e.chain, ef.tokenId, e.time)
+            ? 1
+            : 0
         const result = q(
-          'INSERT OR IGNORE INTO events(address,chain,hash,height,time,kind,usd,detail) VALUES(?,?,?,?,?,?,?,?)',
-        ).run(e.address, e.chain, eventKey(e), e.height, e.time, e.kind, e.usd, stored)
+          'INSERT OR IGNORE INTO events(address,chain,hash,height,time,kind,usd,detail,token_id,mc,token_created,spam,first_buy) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        ).run(
+          e.address,
+          e.chain,
+          eventKey(e),
+          e.height,
+          e.time,
+          e.kind,
+          e.usd,
+          stored,
+          ef.tokenId,
+          ef.mc,
+          ef.tokenCreated,
+          ef.spam,
+          firstBuy,
+        )
         if (!result.changes) {
           if (e.early) continue
           const prev = q(
-            "SELECT id,detail FROM events WHERE address=? AND chain=? AND hash=? AND json_extract(detail,'$.early')=1",
+            "SELECT id,detail,first_buy FROM events WHERE address=? AND chain=? AND hash=? AND json_extract(detail,'$.early')=1",
           ).get(e.address, e.chain, eventKey(e))
           if (!prev) continue
           const old = JSON.parse(prev.detail)
@@ -251,15 +361,23 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
               'priceSource',
               'unitPrice',
               'pricePool',
+              'tokenMeta',
             ])
-              confirmed[k] = old[k]
+              if (old[k] !== undefined) confirmed[k] = old[k]
           }
-          q('UPDATE events SET height=?,time=?,kind=?,usd=?,detail=? WHERE id=?').run(
+          const cef = eventFields(confirmed, pricing && eligible(confirmed))
+          q(
+            'UPDATE events SET height=?,time=?,kind=?,usd=?,detail=?,token_id=?,mc=?,token_created=?,spam=? WHERE id=?',
+          ).run(
             e.height,
             e.time,
             e.kind,
             confirmed.usd,
             JSON.stringify(confirmed),
+            cef.tokenId,
+            cef.mc,
+            cef.tokenCreated,
+            cef.spam,
             prev.id,
           )
           if (!same || e.usd != null) {
@@ -285,22 +403,53 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
       params.push(...args)
     }
     if (f.chain) add('e.chain=?', f.chain)
-    if (f.kind) add('e.kind=?', f.kind)
+    if (f.kind) {
+      const kinds = String(f.kind)
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => Object.hasOwn(actions, s))
+      if (kinds.length === 1) add('e.kind=?', kinds[0])
+      else if (kinds.length > 1)
+        add('e.kind IN (' + kinds.map(() => '?').join(',') + ')', ...kinds)
+    }
     if (f.group) add('w.grp=?', f.group)
     if (f.address) add('e.address=?', f.address)
-    if (+f.min > 0) {
-      const conditions = ['e.usd>=?']
+    if (f.newTrades === '1') add('e.first_buy=1')
+    if (f.multiBuys === '1')
+      add(
+        "e.kind='buy' AND e.token_id!='' AND (SELECT COUNT(DISTINCT m.address) FROM events m WHERE m.kind='buy' AND m.chain=e.chain AND m.token_id=e.token_id AND m.time BETWEEN e.time-86400 AND e.time+86400)>=2",
+      )
+    if (f.hideSpam === '1') add('e.spam=0')
+    if (+f.min > 0 || +f.max > 0) {
+      const range = []
+      const rParams = []
+      if (+f.min > 0) {
+        range.push('e.usd>=?')
+        rParams.push(+f.min)
+      }
+      if (+f.max > 0) {
+        range.push('e.usd<=?')
+        rParams.push(+f.max)
+      }
+      const conditions = ['(' + range.join(' AND ') + ')']
       if (f.unknown === '1')
         conditions.push("(e.usd IS NULL AND e.kind NOT IN ('approve','revoke'))")
       if (f.keepAuth === '1') conditions.push("e.kind IN ('approve','revoke')")
-      add('(' + conditions.join(' OR ') + ')', +f.min)
+      add('(' + conditions.join(' OR ') + ')', ...rParams)
     }
+    if (+f.minMc > 0) add('e.mc>=?', +f.minMc)
+    if (+f.maxMc > 0) add('e.mc<=?', +f.maxMc)
+    if (+f.maxAge > 0) add('e.token_created IS NOT NULL AND (e.time-e.token_created)<=?', +f.maxAge * 3600)
     if (f.q) {
       const needle = '%' + f.q.replace(/[!%_]/g, '!$&') + '%'
       add(
         `(w.label LIKE ? ESCAPE '!' OR w.address LIKE ? ESCAPE '!' OR e.hash LIKE ? ESCAPE '!' OR
+        COALESCE(json_extract(e.detail,'$.protocol'),'') LIKE ? ESCAPE '!' OR
+        COALESCE(json_extract(e.detail,'$.peerLabel'),'') LIKE ? ESCAPE '!' OR
         EXISTS (SELECT 1 FROM json_each(e.detail,'$.legs') l WHERE json_extract(l.value,'$.symbol') LIKE ? ESCAPE '!'
         OR json_extract(l.value,'$.id')=?) OR json_extract(e.detail,'$.peer')=?)`,
+        needle,
+        needle,
         needle,
         needle,
         needle,
@@ -314,21 +463,41 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
       check(Number.isInteger(time) && Number.isInteger(id))
       add('(e.time,e.id)<(?,?)', time, id)
     }
+    const lim = Math.max(1, Math.min(60, Number(f.limit) || 60))
     const rows =
-      q(`SELECT e.id,e.detail,w.label,w.grp AS grp,EXISTS(SELECT 1 FROM price_jobs p WHERE p.id=e.id) AS pricing FROM events e JOIN wallets w ON e.address=w.address
-      ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY e.time DESC,e.id DESC LIMIT 61`).all(
+      q(`SELECT e.id,e.chain,e.time,e.kind,e.detail,e.token_id,e.mc,e.token_created,e.spam,e.first_buy,w.label,w.grp AS grp,EXISTS(SELECT 1 FROM price_jobs p WHERE p.id=e.id) AS pricing FROM events e JOIN wallets w ON e.address=w.address
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY e.time DESC,e.id DESC LIMIT ?`).all(
         ...params,
+        lim + 1,
       )
-    const items = rows
-      .slice(0, 60)
-      .map((r) => ({
-        ...JSON.parse(r.detail),
+    const multiStmt = q(
+      "SELECT COUNT(DISTINCT address) AS n FROM events WHERE kind='buy' AND chain=? AND token_id=? AND time BETWEEN ? AND ?",
+    )
+    const multiCache = new Map()
+    const items = rows.slice(0, lim).map((r) => {
+      const d = JSON.parse(r.detail)
+      let multiBuys = 0
+      if (r.kind === 'buy' && r.token_id) {
+        const mk = r.chain + ':' + r.token_id + ':' + Math.floor(r.time / 3600)
+        if (!multiCache.has(mk)) {
+          multiCache.set(mk, multiStmt.get(r.chain, r.token_id, r.time - 86400, r.time + 86400).n)
+        }
+        multiBuys = multiCache.get(mk)
+      }
+      return {
+        ...d,
         id: r.id,
         label: r.label,
         group: r.grp,
+        firstBuy: !!r.first_buy,
+        multiBuys,
+        spam: !!r.spam,
+        mc: r.mc ?? d.tokenMeta?.mc ?? d.pricePool?.mc ?? null,
+        tokenCreated: r.token_created ?? d.tokenMeta?.created ?? d.pricePool?.created ?? null,
         pricePending: pricing && !!r.pricing,
-      }))
-    return { items, more: rows.length > 60 }
+      }
+    })
+    return { items, more: rows.length > lim }
   }
   return {
     usage(service, day) {
@@ -387,7 +556,12 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
     watch: (chain) =>
       new Set(
         [...wallets.values()]
-          .filter((w) => !w.paused && (chain === 'sol') === !w.address.startsWith('0x'))
+          .filter(
+            (w) =>
+              !w.paused &&
+              (chain === 'sol') === !w.address.startsWith('0x') &&
+              (!w.chains?.length || w.chains.includes(chain)),
+          )
           .map((w) => w.address),
       ),
     since: (a) => wallets.get(a)?.since,

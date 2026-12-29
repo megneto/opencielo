@@ -1,0 +1,39 @@
+[Unit]
+Description=opencielo wallet monitor
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+ConditionPathExists=/var/lib/opencielo/opencielo.sqlite
+
+[Service]
+User=opencielo
+Group=opencielo
+WorkingDirectory=/opt/opencielo
+StateDirectory=opencielo
+StateDirectoryMode=0700
+UMask=0077
+LoadCredentialEncrypted=runtime:/etc/opencielo/runtime.cred
+Environment=HOST=0.0.0.0 PORT=4317 DATA_DIR=/var/lib/opencielo
+Environment=BASE_REPAIR_RPS=9
+UnsetEnvironment=TG_BOT_TOKEN TG_CHAT_ID
+ExecStartPre=/opt/opencielo/node --env-file=%d/runtime gce/check.mjs
+ExecStart=/opt/opencielo/node --env-file=%d/runtime src/server.js
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LimitCORE=0
+MemoryHigh=2000M
+MemoryMax=2800M
+
+[Install]
+WantedBy=multi-user.target

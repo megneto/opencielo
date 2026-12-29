@@ -279,5 +279,12 @@ export function alchemy(db, key, options = {}) {
     })
     tick()
   }
-  return { add, hooks, states, usage: meter.info, stop: () => stops.forEach((s) => s()) }
+  return {
+    add,
+    supports: (chain) => Object.hasOwn(names, chain),
+    hooks,
+    states,
+    usage: meter.info,
+    stop: () => stops.forEach((s) => s()),
+  }
 }

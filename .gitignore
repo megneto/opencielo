@@ -14,3 +14,8 @@ cloudflare/private/
 private-backups/
 *.tgz
 *.zip
+SYNC_CHANGELOG_*.md
+Open-opencielo-cloud.cmd
+Show-opencielo-password.cmd
+gce/README.md
+gce/open.cjs

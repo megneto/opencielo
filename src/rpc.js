@@ -6,6 +6,12 @@ const defaults = {
   bsc: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org'],
   base: ['https://base-rpc.publicnode.com', 'https://mainnet.base.org'],
   arb: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
+  hyper: [
+    'https://rpc.hyperliquid.xyz/evm',
+    'https://rpc.hypurrscan.io',
+    'https://hyperliquid-json-rpc.stakely.io',
+  ],
+  robin: ['https://rpc.mainnet.chain.robinhood.com'],
   sol: ['https://api.mainnet-beta.solana.com'],
 }
 const endpoints = (c) =>
@@ -91,7 +97,17 @@ export function rpcFor(chain, config = {}) {
     changes = 0,
     issue = '',
     at = 0
-  function raw(node, method, params = []) {
+  // Reserve request start times per client, without waiting on the previous response.
+  const interval = config.maxRps >= 1 ? Math.ceil(1000 / config.maxRps) : 0
+  let nextRequest = 0
+  async function raw(node, method, params = []) {
+    if (interval) {
+      const now = clock()
+      const start = Math.max(now, nextRequest)
+      nextRequest = start + interval
+      if (start > now) await sleep(start - now)
+      if (node.until > clock()) throw failure(method, '节点冷却中', Math.ceil((node.until - clock()) / 1000))
+    }
     calls++
     return request(node.url, method, params, sol, config.transport || fetch)
   }
@@ -153,7 +169,7 @@ export async function pool(items, n, fn) {
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, run))
   return results
 }
-export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)))
 export const hex = (n) => '0x' + n.toString(16)
 export const safeError = (e) =>
   /^(eth_|get[A-Z]|网络|区块|RPC |WebSocket|历史|同步|节点|交易)/.test(e.message)

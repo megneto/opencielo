@@ -1,19 +1,26 @@
 import {
   networks,
+  evmChains,
   actions,
   transferActions,
   short,
-  parseCSV,
+  reviewCSV,
   matches,
   chainType,
   isAllowance,
+  primaryTokenLeg,
+  tokenChartUrls,
 } from './shared.js'
-import { icon, esc, avatar, coin, chainLogo, colors } from './art.js'
+import { icon, esc, avatar, tokenIcon, isSpoofToken, chainLogo, colors } from './art.js'
 import { sample, demo } from './demo.js'
 
 const $ = (s) => document.querySelector(s),
   dialog = $('dialog')
 const pages = { feed: '实时动态', wallet: '钱包管理', bell: '提醒规则' }
+const SWAP_KINDS = 'buy,sell,swap'
+const DEFI_KINDS = 'borrow,repay,deposit,withdraw,stake,unstake,lp_add,lp_remove,claim,bridge,liquidate,wrap,unwrap'
+const TRANSFER_KINDS = 'in,out,multi'
+const AUTH_KINDS = 'approve,revoke'
 function theme(light) {
   document.documentElement.dataset.theme = light ? 'light' : 'dark'
   const b = $('#theme')
@@ -22,7 +29,56 @@ function theme(light) {
   b.setAttribute('aria-label', b.title)
 }
 theme(localStorage.getItem('theme') === 'light')
-const blank = () => ({ q: '', chain: '', kind: '', group: '', min: '', address: '' })
+let density = localStorage.getItem('density') === 'lite' ? 'lite' : 'classic'
+document.documentElement.dataset.density = density
+const blank = () => ({
+  q: '',
+  chain: '',
+  kind: '',
+  group: '',
+  min: '',
+  max: '',
+  unknown: '',
+  keepAuth: '',
+  minMc: '',
+  maxMc: '',
+  maxAge: '',
+  newTrades: '',
+  multiBuys: '',
+  hideSpam: '1',
+  address: '',
+})
+function loadSavedFilters() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('feedFilters') || 'null')
+    if (raw && typeof raw === 'object') return { ...blank(), ...raw, q: '' }
+  } catch {
+    /* ignore corrupted storage */
+  }
+  return blank()
+}
+function persistFilters() {
+  try {
+    localStorage.setItem('feedFilters', JSON.stringify({ ...filters, q: '' }))
+  } catch {
+    /* ignore quota error */
+  }
+}
+const hasActiveFilter = (f) =>
+  Boolean(
+    f.q ||
+      f.chain ||
+      f.kind ||
+      f.group ||
+      f.min ||
+      f.max ||
+      f.minMc ||
+      f.maxMc ||
+      f.maxAge ||
+      f.newTrades ||
+      f.multiBuys ||
+      f.address,
+  )
 let wallets = [],
   rules = [],
   stats = [],
@@ -34,7 +90,7 @@ let wallets = [],
   online = false,
   paused = false,
   preview = false
-let filters = blank(),
+let filters = loadSavedFilters(),
   rows = [],
   more = false,
   selected = new Set(),
@@ -43,7 +99,9 @@ let filters = blank(),
   seq = 0,
   revision = 0,
   timer,
-  sound,
+  sound = localStorage.getItem('sound') !== '0',
+  audioCtx = null,
+  lastBeep = 0,
   toastTimer
 let presets = JSON.parse(localStorage.getItem('views') || '[]')
 let feedTag = '',
@@ -109,6 +167,23 @@ const usd = (v) =>
     : v > 0 && v < 0.01
       ? '< $0.01'
       : '$' + v.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 })
+function compactUsd(v) {
+  const n = Number(v)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  if (n >= 1e9) return '$' + (n / 1e9).toFixed(2).replace(/\.?0+$/, '') + 'B'
+  if (n >= 1e6) return '$' + (n / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'M'
+  if (n >= 1e3) return '$' + (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K'
+  return '$' + Math.round(n)
+}
+function tokenAge(created, refTime) {
+  if (!created) return ''
+  const sec = Math.max(0, (refTime || Math.floor(Date.now() / 1000)) - Number(created))
+  if (sec < 3600) return Math.max(1, Math.floor(sec / 60)) + '分'
+  if (sec < 86400) return Math.floor(sec / 3600) + '小时'
+  if (sec < 86400 * 60) return Math.floor(sec / 86400) + '天'
+  if (sec < 86400 * 365) return Math.floor(sec / (86400 * 30)) + '月'
+  return (sec / (86400 * 365)).toFixed(1) + '年'
+}
 function toast(s) {
   const t = $('#toast')
   t.textContent = s
@@ -116,6 +191,7 @@ function toast(s) {
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => (t.hidden = true), 3200)
 }
+let emailLogin = false
 async function api(url, data) {
   const r = await fetch(
     '/api/' + url,
@@ -127,6 +203,8 @@ async function api(url, data) {
         }
       : { signal: AbortSignal.timeout(8000) },
   )
+  if (r.headers.get('X-Opencielo-Access') === 'email') emailLogin = true
+  if (emailLogin && r.status === 401) location.replace('/')
   const result = await r.json()
   if (!r.ok) throw Error(result.error || '服务连接失败')
   return result
@@ -178,8 +256,13 @@ function footer() {
 function top() {
   const p = page()
   liveNotice()
+  const densityToggle =
+    p === 'feed'
+      ? `<span class="seg" role="group" aria-label="视图密度">${btn('density', '', 'Classic', density === 'classic' ? 'on' : '', '标准视图', 'classic')}${btn('density', '', 'Lite', density === 'lite' ? 'on' : '', '紧凑视图', 'lite')}</span>`
+      : ''
   $('#title').innerHTML =
     `${small('menu', 'menu', '菜单')}${p === 'feed' ? '<span class="signal">' + icon('feed', 23) + '</span>' : ''}<h1>${pages[p]}</h1>` +
+    densityToggle +
     (p === 'feed' && !examples()
       ? `<span class="state"><i class="dot ${!online || paused || stale ? 'warn' : ''}"></i>${!online ? '离线' : paused ? '已暂停' : stale ? '待同步' : '页面已连接'}</span>`
       : '') +
@@ -203,14 +286,43 @@ function top() {
 function tools() {
   const p = page(),
     f = filters
-  const query = `<div class="search">${icon('search')}<input type="search" id="search" aria-label="搜索" placeholder="${p === 'feed' ? '搜索钱包、代币、交易哈希' : '搜索名称或地址'}" value="${esc(p === 'feed' ? f.q : search)}"></div>`
+  const query = `<div class="search">${icon('search')}<input type="search" id="search" aria-label="搜索" placeholder="${p === 'feed' ? '搜索钱包、代币、协议、合约、哈希' : '搜索名称或地址'}" value="${esc(p === 'feed' ? f.q : search)}"></div>`
+  const pickedKinds = f.kind ? f.kind.split(',').filter(Boolean) : []
+  const kindLabel = !pickedKinds.length
+    ? '交易类型'
+    : pickedKinds.length === 1
+      ? actions[pickedKinds[0]] || pickedKinds[0]
+      : `类型 (${pickedKinds.length})`
+  const usdLabel =
+    +f.min > 0 && +f.max > 0
+      ? `${compactUsd(f.min)}–${compactUsd(f.max)}`
+      : +f.min > 0
+        ? `≥ ${compactUsd(f.min)}`
+        : +f.max > 0
+          ? `≤ ${compactUsd(f.max)}`
+          : '金额 · USD'
+  const mcParts = []
+  if (+f.minMc > 0 && +f.maxMc > 0) mcParts.push(`MC ${compactUsd(f.minMc)}–${compactUsd(f.maxMc)}`)
+  else if (+f.minMc > 0) mcParts.push(`MC ≥ ${compactUsd(f.minMc)}`)
+  else if (+f.maxMc > 0) mcParts.push(`MC ≤ ${compactUsd(f.maxMc)}`)
+  if (+f.maxAge > 0) mcParts.push(+f.maxAge >= 24 ? `≤ ${Math.round(+f.maxAge / 24)}天` : `≤ ${f.maxAge}h`)
+  const mcLabel = mcParts.length ? mcParts.join(' · ') : 'MC / 币龄'
+  const allTab = !f.kind && f.newTrades !== '1' && f.multiBuys !== '1'
   $('#tools').innerHTML =
     p === 'feed'
-      ? `<div class="bar">${query}${select('chain', f.chain, networks, '所有网络')}${btn('filter', 'filter', +f.min > 0 ? '≥ $' + Number(f.min) : '金额 · USD', +f.min > 0 ? 'chosen' : '')}${small('save', 'save', '保存筛选')}</div>
-    <div class="tabs">${Object.entries({ '': '全部动态', ...actions })
-      .map(([k, v]) => btn('kind', '', v, k === f.kind ? 'active' : '', '', k))
-      .join('')}
-    <span class="grow"></span>${Object.values(f).some(Boolean) ? btn('reset', '', '重置', 'bare') : ''}</div>
+      ? `<div class="bar">${query}${select('chain', f.chain, networks, '所有网络')}${btn('txtypes', '', kindLabel, pickedKinds.length ? 'chosen' : '')}${btn('filter', 'filter', usdLabel, +f.min > 0 || +f.max > 0 ? 'chosen' : '')}${btn('mcfilter', '', mcLabel, mcParts.length ? 'chosen' : '')}${small('save', 'save', '保存筛选')}</div>
+    <div class="tabs">
+      ${btn('quick', '', '全部动态', allTab ? 'active' : '', '', 'all')}
+      ${btn('quick', 'rocket', '新开仓', f.newTrades === '1' ? 'active' : '', '钱包首次买入某代币', 'newTrades')}
+      ${btn('quick', 'flame', '多钱包共振', f.multiBuys === '1' ? 'active' : '', '24h 内 ≥ 2 个关注钱包买入同一代币', 'multiBuys')}
+      ${btn('quick', '', '交易 Swap', f.kind === SWAP_KINDS ? 'active' : '', '仅看买入、卖出与兑换', 'swap')}
+      ${btn('quick', '', 'DeFi 借贷/质押', f.kind === DEFI_KINDS ? 'active' : '', '借贷、存取、质押、加撤池、分红与跨链', 'defi')}
+      ${btn('quick', '', '转入/转出', f.kind === TRANSFER_KINDS ? 'active' : '', '', 'transfer')}
+      ${btn('quick', '', '授权', f.kind === AUTH_KINDS ? 'active' : '', '', 'auth')}
+      <span class="grow"></span>
+      ${btn('spam', 'shield', f.hideSpam === '1' ? '已屏蔽垃圾/粉尘' : '显示全部含垃圾', f.hideSpam === '1' ? 'spamOn' : 'spamOff', '切换是否自动隐藏仿冒代币、< $1 粉尘与无估值垃圾空投')}
+      ${hasActiveFilter(f) ? btn('reset', '', '重置', 'bare') : ''}
+    </div>
     ${f.group || f.address ? `<div class="chips">${btn('reset', 'close', f.group || short(f.address), 'chosen')}</div>` : ''}`
       : p === 'wallet'
         ? `<div class="bar">${query}${groupSelect(group)}${btn('import', 'import', '批量导入')}</div><div id="bulk"></div>`
@@ -219,14 +331,15 @@ function tools() {
 function identity(w) {
   return `<div class="identity">${avatar(w.address)}<div><strong>${esc(w.label || short(w.address))}</strong><small>${esc(w.group || '未分组')}</small></div></div>`
 }
-function amount(l) {
+function amount(l, chain) {
   const n = Math.abs(Number(l.amount))
   const val = Number.isNaN(n)
     ? l.amount.replace(/^-/, '')
     : n > 0 && n < 0.00001
       ? n.toExponential(3)
       : fmt(n)
-  return `<span class="leg" title="${esc(l.amount + ' ' + l.id)}">${coin(l.symbol)}${esc(val)} <b>${esc(l.symbol)}</b></span>`
+  const spoof = isSpoofToken(chain, l.id, l.symbol)
+  return `<span class="leg" title="${esc(l.amount + ' ' + l.id)}">${tokenIcon(chain, l.id, l.symbol)}${esc(val)} <b>${esc(l.symbol)}</b>${spoof ? '<em class="spoofTag" title="合约地址与官方代币不符，疑似仿冒或空投钓鱼代币">非官方</em>' : ''}</span>`
 }
 function estimate(e) {
   if (e.pricePending) return '估值中…'
@@ -259,22 +372,47 @@ function timeline() {
             const e = rows[i]
             const auth = isAllowance(e)
             const token = e.legs[0]
+            const peerName = e.peerLabel || short(e.peer)
+            const peerAction =
+              e.kind === 'in' || e.kind === 'claim' || e.kind === 'withdraw' || e.kind === 'borrow' || e.kind === 'unstake'
+                ? '来自'
+                : e.kind === 'out' || e.kind === 'deposit' || e.kind === 'repay' || e.kind === 'stake'
+                  ? '转至'
+                  : e.peerLabel
+                    ? '经由'
+                    : '交互'
             const peer = auth
               ? `<span class="peer" title="${esc(token.id)}">代币合约 <b class="mono">${esc(token.id)}</b></span>`
               : e.peer
-                ? `<span class="peer">${e.kind === 'in' ? '来自' : e.kind === 'out' ? '转至' : '交互'} <b>${esc(short(e.peer))}</b></span>`
+                ? `<span class="peer" title="${esc(e.peer)}">${peerAction} <b class="${e.peerLabel ? 'peerTag' : ''}">${esc(peerName)}</b></span>`
                 : ''
+            const primary = primaryTokenLeg(e)
+            const charts = !auth && primary ? tokenChartUrls(e.chain, primary.id) : null
+            const extHtml = charts
+              ? `<span class="extLinks">${charts.gmgn ? `<a href="${charts.gmgn}" target="_blank" rel="noreferrer" data-ext="1" title="在 GMGN 查看行情与聪明钱">GMGN</a>` : ''}<a href="${charts.dexscreener}" target="_blank" rel="noreferrer" data-ext="1" title="在 DexScreener 查看 K 线与池子">DexS</a></span>`
+              : ''
+            const mcText = e.mc ? ` · <span class="mcTag">MC ${compactUsd(e.mc)}</span>` : ''
+            const ageText = e.tokenCreated
+              ? ` · <span class="ageTag">币龄 ${tokenAge(e.tokenCreated, e.time)}</span>`
+              : ''
+            const signalHtml =
+              (e.firstBuy
+                ? '<em class="signalTag firstBuy" title="该钱包首次买入此代币">🚀 首买</em>'
+                : '') +
+              (e.multiBuys >= 2
+                ? `<em class="signalTag multiBuy" title="24 小时内有 ${e.multiBuys} 个关注钱包买入此代币">🔥 ${e.multiBuys}钱包共振</em>`
+                : '')
             return `<button class="entry" data-act="detail" data-v="${i}">
-          <span class="badge ${e.kind}">${icon(e.kind, 14)}${actions[e.kind]}</span>
+          <span class="badge ${e.kind}">${icon(e.kind, 14)}${actions[e.kind] || e.kind}</span>
           <span class="trade"><span class="legs">${
             auth
-              ? `<span class="leg allowance">${coin(token.symbol)}${e.unlimited ? '无限额度' : esc(token.amount)} <b>${esc(token.symbol)}</b></span>`
+              ? `<span class="leg allowance">${tokenIcon(e.chain, token.id, token.symbol)}${e.unlimited ? '无限额度' : esc(token.amount)} <b>${esc(token.symbol)}</b>${isSpoofToken(e.chain, token.id, token.symbol) ? '<em class="spoofTag" title="合约地址与官方代币不符，疑似仿冒代币">非官方</em>' : ''}</span>`
               : e.legs
                   .slice(0, 2)
-                  .map(amount)
+                  .map((l) => amount(l, e.chain))
                   .join(e.kind === 'multi' ? ' · ' : icon('arrow', 15))
-          }${e.legs.length > 2 ? ' +' + (e.legs.length - 2) : ''}${peer}</span>
-          <small>${auth ? `授权对象 <span class="mono spender">${esc(e.peer)}</span>` : estimate(e)}${e.early ? ' · 入块快讯' : ''}</small></span>
+          }${e.legs.length > 2 ? ' +' + (e.legs.length - 2) : ''}${signalHtml}${peer}</span>
+          <small>${auth ? `授权对象 ${e.peerLabel ? '<b class="proto">' + esc(e.peerLabel) + '</b> · ' : ''}<span class="mono spender">${esc(e.peer)}</span>` : estimate(e) + (e.protocol ? ' · <b class="proto">' + esc(e.protocol) + '</b>' : '') + mcText + ageText}${e.early ? ' · 入块快讯' : ''}${extHtml}</small></span>
           <span class="stamp"><time data-time="${e.time}">${ago(e.time)}</time><small>${time(e.time)}</small></span>
           <span class="network" title="${networks[e.chain][0]}" aria-label="${networks[e.chain][0]}">${chainLogo(e.chain)}</span></button>`
           })
@@ -301,8 +439,13 @@ function feed() {
 function bulk() {
   if (!$('#bulk')) return
   $('#bulk').innerHTML = selected.size
-    ? `<div class="line">已选 ${selected.size} 项 ${btn('move', 'folder', '分组')}${btn('pauseMany', '', '暂停')}${btn('resumeMany', '', '恢复')}${btn('deleteMany', 'trash', '删除', 'danger')}</div>`
+    ? `<div class="line">已选 ${selected.size} 项 ${btn('move', 'folder', '分组')}${btn('setChains', 'network', '定制网络')}${btn('pauseMany', '', '暂停')}${btn('resumeMany', '', '恢复')}${btn('deleteMany', 'trash', '删除', 'danger')}</div>`
     : ''
+}
+function formatWalletChains(w) {
+  if (chainType(w.address) === 'sol') return '<span class="chainSummary">Solana</span>'
+  if (!w.chains?.length) return '<span class="chainSummary">全部 EVM</span>'
+  return `<span class="chainSummary custom">${esc(w.chains.map((c) => networks[c]?.[0] || c).join(' · '))}</span>`
 }
 function walletView() {
   const filtered = wallets.filter(
@@ -312,7 +455,7 @@ function walletView() {
   )
   const counts = new Map(stats.map((s) => [s.address, s]))
   $('#view').innerHTML = filtered.length
-    ? `<div class="sheet"><div class="wrow head"><input type="checkbox" id="all" aria-label="全选" ${filtered.every((w) => selected.has(w.address)) ? 'checked' : ''}><span>名称 / 分组</span><span>地址</span><span>24h 动态</span><span>监控</span><span></span></div>` +
+    ? `<div class="sheet"><div class="wrow head"><input type="checkbox" id="all" aria-label="全选" ${filtered.every((w) => selected.has(w.address)) ? 'checked' : ''}><span>名称 / 分组</span><span>地址</span><span>监控网络</span><span>24h</span><span>状态</span><span></span></div>` +
       filtered
         .map(
           (
@@ -320,6 +463,7 @@ function walletView() {
           ) => `<div class="wrow"><input type="checkbox" name="pick" aria-label="选择钱包" value="${w.address}" ${selected.has(w.address) ? 'checked' : ''}>
     <button class="bare" data-act="history" data-v="${w.address}">${identity(w)}</button>
     <div class="line">${chainType(w.address) === 'sol' ? 'SOL' : 'EVM'} ${addr(w.address)}${small('copy', 'copy', '复制地址', w.address)}</div>
+    ${formatWalletChains(w)}
     <span>${counts.get(w.address)?.n || 0}</span><span class="badge ${w.paused ? '' : 'buy'}">${w.paused ? '已暂停' : '启用'}</span>
     <div class="line">${small('edit', 'edit', '编辑钱包', w.address)}${small('toggle', w.paused ? 'play' : 'pause', w.paused ? '恢复' : '暂停', w.address)}${small('delete', 'trash', '删除', w.address)}</div></div>`,
         )
@@ -453,7 +597,7 @@ function modal(title, content, submit, go = '保存') {
     const button = form.querySelector('[type=submit]')
     button.disabled = true
     try {
-      await submit(Object.fromEntries(new FormData(form)))
+      await submit(Object.fromEntries(new FormData(form)), form)
       dialog.close()
     } catch (e) {
       form.querySelector('#error').textContent = e.message
@@ -481,7 +625,44 @@ const groupField = (value = '') =>
     .map((g) => `<option value="${esc(g)}"></option>`)
     .join('') +
   '</datalist>'
+function chainPickerHtml(selectedChains = []) {
+  const custom = selectedChains.length > 0
+  return `<fieldset class="chainBox"><legend>监控网络（仅 EVM 地址生效）</legend>
+    <label class="check"><input type="checkbox" name="allChains" value="1" ${custom ? '' : 'checked'}>监控全部已启用 EVM 网络（默认）</label>
+    <div class="chainGrid" ${custom ? '' : 'hidden'}>${evmChains
+      .map(
+        (c) =>
+          `<label class="check chainOpt"><input type="checkbox" name="chains" value="${c}" ${!custom || selectedChains.includes(c) ? 'checked' : ''}>${chainLogo(c)}<span>${esc(networks[c][0])}</span></label>`,
+      )
+      .join('')}</div>
+  </fieldset>`
+}
+function bindChainPicker(form, addrInput) {
+  const box = form.querySelector('.chainBox')
+  if (!box) return
+  const allCb = box.querySelector('[name=allChains]')
+  const grid = box.querySelector('.chainGrid')
+  const sync = () => {
+    grid.hidden = allCb.checked
+    if (addrInput) {
+      const t = chainType(addrInput.value.trim())
+      box.hidden = t === 'sol'
+    }
+  }
+  allCb.onchange = sync
+  if (addrInput) addrInput.oninput = sync
+  sync()
+}
+function readPickedChains(form, address) {
+  if (chainType(address) === 'sol') return []
+  const allCb = form.querySelector('[name=allChains]')
+  if (!allCb || allCb.checked) return []
+  const picked = [...form.querySelectorAll('input[name="chains"]:checked')].map((el) => el.value)
+  if (!picked.length) throw Error('请至少选择一个要监控的网络')
+  return picked
+}
 function edit(w) {
+  const isSol = w && chainType(w.address) === 'sol'
   modal(
     w ? '编辑钱包' : '添加钱包',
     (!w
@@ -496,24 +677,77 @@ function edit(w) {
       ) +
       field('label', '名称', w?.label, '可选', 'maxlength="64"') +
       groupField(w?.group ?? (examples() ? '' : page() === 'wallet' ? group : filters.group)) +
-      '<p>同一个 EVM 地址将监控所有启用的 EVM 网络。首次添加从当前时间开始。</p>',
-    (data) => {
-      if (!chainType(data.address.trim())) throw Error('请输入有效的 EVM 或 Solana 公开地址')
-      return write(w ? 'edit' : 'add', { rows: [data] })
+      (isSol ? '' : chainPickerHtml(w?.chains || [])) +
+      '<p>默认监控全部已启用网络，也可为单个 EVM 地址定制监控链。首次添加从当前时间开始。</p>',
+    (data, form) => {
+      const addrVal = data.address.trim()
+      if (!chainType(addrVal)) throw Error('请输入有效的 EVM 或 Solana 公开地址')
+      const chains = readPickedChains(form, addrVal)
+      return write(w ? 'edit' : 'add', { rows: [{ address: addrVal, label: data.label, group: data.group, chains }] })
     },
     w ? '保存' : '开始监控',
   )
+  const form = dialog.querySelector('form')
+  bindChainPicker(form, w ? null : form.elements.address)
 }
 function upload() {
+  const review = (text, group) => reviewCSV(text, group.trim(), wallets.map(w => w.address))
   modal(
     '批量导入',
-    `<p>兼容 Cielo CSV，每行按地址、名称、分组排列。可仅填地址。重复地址保留原配置。</p><input type="file" id="file" accept=".csv,.txt">
-    <textarea rows="7" name="csv" placeholder="address,label,group" required></textarea>${groupField()}<p>填写分组会覆盖 CSV 的第三列。任一行出错则整批取消。</p>`,
-    (f) => write('add', { rows: parseCSV(f.csv, f.group.trim()) }),
+    `<p>支持 EVM 和 Solana。可粘贴地址或选择 Cielo CSV，按地址、名称、分组读取。重复地址保留原配置。</p>
+    <input type="file" id="file" accept=".csv,.txt" aria-label="选择钱包文件">
+    <textarea rows="4" name="csv" aria-label="钱包列表" placeholder="address,label,group" required></textarea>
+    ${groupField()}<small>留空沿用 CSV 分组。Cielo 的 Alerts 列不导入。</small>
+    <section id="csvReview" aria-live="polite" hidden></section>`,
+    (f) => {
+      const { rows, issues, additions } = review(f.csv, f.group)
+      if (!rows.length || !additions) throw Error('没有可新增的钱包')
+      if (rows.length > 2000) throw Error('请分批导入，每批最多 2,000 行')
+      if (issues.length && !f.skip) throw Error('请修正问题行或勾选跳过')
+      return write('add', { rows })
+    },
     '导入钱包',
   )
-  $('#file').onchange = async (e) => {
-    if (e.target.files.length) $('textarea').value = await e.target.files[0].text()
+  const form = dialog.querySelector('form'), csv = form.elements.csv
+  const button = form.querySelector('[type=submit]'), panel = $('#csvReview')
+  const file = $('#file')
+  function preview() {
+    form.querySelector('#error').textContent = ''
+    const { rows, issues, duplicates, additions, evm, sol } = review(csv.value, form.elements.group.value)
+    const tooMany = rows.length > 2000
+    panel.hidden = !rows.length && !issues.length
+    panel.innerHTML = `<strong>可新增 ${additions} 个钱包</strong>
+      <div>有效 ${rows.length} 行 · EVM ${evm} · Solana ${sol} · 重复 ${duplicates}</div>`
+    button.textContent = additions ? '导入 ' + additions + ' 个钱包' : '导入钱包'
+    button.disabled = !additions || tooMany || issues.length > 0
+    if (tooMany) form.querySelector('#error').textContent = '请分批导入，每批最多 2,000 行'
+    if (!issues.length) return
+    const detail = document.createElement('div')
+    detail.className = 'csvIssues'
+    detail.textContent = issues.map(x => `第 ${x.line} 行  ${x.hint}  ${x.problem}`).join('\n')
+    panel.append(detail)
+    if (!additions || tooMany) return
+    panel.insertAdjacentHTML('beforeend', `<label class="csvSkip"><input type="checkbox" name="skip" required>跳过以上 ${issues.length} 行，仅导入有效地址</label>`)
+    form.elements.skip.onchange = () => { button.disabled = !form.elements.skip.checked }
+  }
+  csv.oninput = form.elements.group.oninput = preview
+  preview()
+  file.onchange = async () => {
+    const source = file.files[0]
+    if (!source) return
+    csv.value = ''
+    preview()
+    csv.readOnly = true
+    try {
+      const text = await source.text()
+      if (file.files[0] !== source || !form.isConnected) return
+      csv.value = text
+      preview()
+    } catch {
+      form.querySelector('#error').textContent = '文件读取失败，请重新选择或直接粘贴地址'
+    } finally {
+      if (file.files[0] === source) csv.readOnly = false
+    }
   }
 }
 function exportCSV() {
@@ -624,7 +858,8 @@ function healthPanel() {
   )
 }
 function health() {
-  modal('采集状态', '<div id="healthPanel">' + healthPanel() + '</div>')
+  modal('采集状态', '<div id="healthPanel">' + healthPanel() + '</div>' +
+    (emailLogin ? btn('logout', '', '退出登录', 'bare') : ''))
 }
 function details(e) {
   const auth = isAllowance(e)
@@ -632,10 +867,23 @@ function details(e) {
     sol = e.chain === 'sol'
   const link = (id, path) =>
     `<a class="mono" href="${base}/${path}/${encodeURIComponent(id)}" target="_blank" rel="noreferrer">${esc(id)} ${icon('external', 13)}</a>`
+  const primary = primaryTokenLeg(e)
+  const charts = !auth && primary ? tokenChartUrls(e.chain, primary.id) : null
+  const metaBits = [
+    e.firstBuy ? '🚀 该钱包首次买入' : '',
+    e.multiBuys >= 2 ? `🔥 24h 内 ${e.multiBuys} 个关注钱包买入` : '',
+    e.mc ? '市值 MC ' + compactUsd(e.mc) : '',
+    e.tokenCreated ? '币龄 ' + tokenAge(e.tokenCreated, e.time) : '',
+  ].filter(Boolean)
   modal(
     '交易详情',
     identity(e) +
-      `<p>${networks[e.chain][0]} · ${time(e.time)} · ${actions[e.kind]}${auth ? ' · 仅变更额度' : ' · ' + estimate(e)}</p>` +
+      `<p>${networks[e.chain][0]} · ${time(e.time)} · ${actions[e.kind] || e.kind}${e.protocol ? ' · ' + esc(e.protocol) : ''}${auth ? ' · 仅变更额度' : ' · ' + estimate(e)}</p>` +
+      (metaBits.length ? `<div class="line detailMeta">${metaBits.map((b) => `<span class="metaPill">${esc(b)}</span>`).join('')}</div>` : '') +
+      (charts
+        ? `<div class="line detailLinks">${charts.gmgn ? `<a class="extBtn" href="${charts.gmgn}" target="_blank" rel="noreferrer">在 GMGN 查看 ${icon('external', 13)}</a>` : ''}<a class="extBtn" href="${charts.dexscreener}" target="_blank" rel="noreferrer">在 DexScreener 查看 ${icon('external', 13)}</a></div>`
+        : '') +
+      (e.note ? `<p>${esc(e.note)}</p>` : '') +
       (e.early ? '<p>入块快讯 · 尚未由补扫确认，链重组后可能变化。</p>' : '') +
       (e.historical
         ? '<p>历史回补 · 时间按原区块显示</p>'
@@ -648,15 +896,15 @@ function details(e) {
       (auth
         ? `<div class="item"><b>${e.unlimited ? '无限授权' : '新额度'} · ${esc(e.legs[0].symbol)}</b><p class="mono">${esc(e.legs[0].amount)}</p>
       代币合约<div class="line">${link(e.legs[0].id, 'token')}${small('copy', 'copy', '复制代币合约', e.legs[0].id)}</div>
-      授权对象（Spender）<div class="line">${link(e.peer, 'address')}${small('copy', 'copy', '复制授权对象', e.peer)}</div></div>`
+      授权对象（Spender）${e.peerLabel ? ' · ' + esc(e.peerLabel) : ''}<div class="line">${link(e.peer, 'address')}${small('copy', 'copy', '复制授权对象', e.peer)}</div></div>`
         : e.legs
             .map(
               (l) =>
-                `<div class="item"><div class="line">${coin(l.symbol)}<b>${l.amount.startsWith('-') ? '' : '+'}${esc(l.amount)} ${esc(l.symbol)}</b></div>${e.id > 0 && l.id !== 'native' ? link(l.id, 'token') : ''}</div>`,
+                `<div class="item"><div class="line">${tokenIcon(e.chain, l.id, l.symbol)}<b>${l.amount.startsWith('-') ? '' : '+'}${esc(l.amount)} ${esc(l.symbol)}</b>${isSpoofToken(e.chain, l.id, l.symbol) ? '<small class="spoofTag">非官方合约 · 疑似仿冒</small>' : ''}${l.inferred ? '<small class="inferredTag">路由结算还原</small>' : ''}</div>${e.id > 0 && l.id !== 'native' ? link(l.id, 'token') : ''}</div>`,
             )
             .join('')) +
       (e.id > 0
-        ? `<p>${!auth && e.peer ? '单一交互地址<br>' + link(e.peer, 'address') + '<br>' : ''}交易哈希 · #${e.height}<br>${link(e.hash, 'tx')}</p>`
+        ? `<p>${!auth && e.peer ? (e.peerLabel ? '交互协议 / 标签：<b>' + esc(e.peerLabel) + '</b><br>' : '单一交互地址<br>') + link(e.peer, 'address') + '<br>' : ''}交易哈希 · #${e.height}<br>${link(e.hash, 'tx')}</p>`
         : '') +
       (auth
         ? '<p>额度为本次交易设置的值，后续使用可能改变余额和可用额度。</p>'
@@ -685,26 +933,72 @@ function details(e) {
   if (e.pricePending) dialog.dataset.pending = String(e.id)
 }
 function setFilter(f) {
-  filters = f
+  filters = { ...blank(), ...f }
+  persistFilters()
   paint()
 }
 function saveViews() {
   localStorage.setItem('views', JSON.stringify(presets))
   side()
 }
-function beep() {
-  if (!sound) return
-  const o = sound.createOscillator(),
-    g = sound.createGain()
-  o.frequency.value = 790
-  g.gain.value = 0.035
-  g.gain.exponentialRampToValueAtTime(0.0001, sound.currentTime + 0.2)
-  o.connect(g)
-  g.connect(sound.destination)
-  o.start()
-  o.stop(sound.currentTime + 0.22)
+function unlockAudio() {
+  if (!sound) return null
+  try {
+    if (!audioCtx || audioCtx.state === 'closed') {
+      const Ctx = window.AudioContext || window.webkitAudioContext
+      if (!Ctx) return null
+      audioCtx = new Ctx()
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {})
+    return audioCtx
+  } catch {
+    return null
+  }
+}
+for (const ev of ['pointerdown', 'keydown']) {
+  window.addEventListener(ev, () => { if (sound) unlockAudio() }, { passive: true })
+}
+function beep(force = false) {
+  if (!sound && !force) return
+  const now = Date.now()
+  if (!force && now - lastBeep < 600) return
+  lastBeep = now
+  const ctx = unlockAudio()
+  if (!ctx) return
+  const play = () => {
+    const t0 = ctx.currentTime + 0.01
+    const notes = [
+      { freq: 880, start: 0, dur: 0.19, peak: 0.32 },
+      { freq: 1318.5, start: 0.11, dur: 0.34, peak: 0.38 },
+    ]
+    for (const n of notes) {
+      const osc = ctx.createOscillator()
+      const harm = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'triangle'
+      harm.type = 'sine'
+      osc.frequency.setValueAtTime(n.freq, t0 + n.start)
+      harm.frequency.setValueAtTime(n.freq * 2, t0 + n.start)
+      gain.gain.setValueAtTime(0.0001, t0 + n.start)
+      gain.gain.linearRampToValueAtTime(n.peak, t0 + n.start + 0.014)
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + n.start + n.dur)
+      const hGain = ctx.createGain()
+      hGain.gain.value = 0.25
+      osc.connect(gain)
+      harm.connect(hGain)
+      hGain.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(t0 + n.start)
+      harm.start(t0 + n.start)
+      osc.stop(t0 + n.start + n.dur + 0.02)
+      harm.stop(t0 + n.start + n.dur + 0.02)
+    }
+  }
+  if (ctx.state === 'suspended') ctx.resume().then(play).catch(() => {})
+  else play()
 }
 document.addEventListener('click', async (e) => {
+  if (e.target.closest('a[data-ext]')) return
   const t = e.target.closest('[data-act]'),
     act = t?.dataset.act,
     v = t?.dataset.v
@@ -720,6 +1014,12 @@ document.addEventListener('click', async (e) => {
       case 'theme':
         theme(document.documentElement.dataset.theme !== 'light')
         localStorage.setItem('theme', document.documentElement.dataset.theme)
+        break
+      case 'density':
+        density = v === 'lite' ? 'lite' : 'classic'
+        document.documentElement.dataset.density = density
+        localStorage.setItem('density', density)
+        top()
         break
       case 'menu':
         document.body.classList.toggle('open')
@@ -756,8 +1056,87 @@ document.addEventListener('click', async (e) => {
         setFilter(blank())
         break
       case 'kind':
-        setFilter({ ...filters, kind: v })
+        setFilter({ ...filters, kind: v, newTrades: '', multiBuys: '' })
         break
+      case 'quick':
+        if (v === 'all') setFilter({ ...filters, kind: '', newTrades: '', multiBuys: '' })
+        else if (v === 'newTrades')
+          setFilter({
+            ...filters,
+            newTrades: filters.newTrades === '1' ? '' : '1',
+            multiBuys: '',
+            kind: '',
+          })
+        else if (v === 'multiBuys')
+          setFilter({
+            ...filters,
+            multiBuys: filters.multiBuys === '1' ? '' : '1',
+            newTrades: '',
+            kind: '',
+          })
+        else if (v === 'swap')
+          setFilter({
+            ...filters,
+            kind: filters.kind === SWAP_KINDS ? '' : SWAP_KINDS,
+            newTrades: '',
+            multiBuys: '',
+          })
+        else if (v === 'defi')
+          setFilter({
+            ...filters,
+            kind: filters.kind === DEFI_KINDS ? '' : DEFI_KINDS,
+            newTrades: '',
+            multiBuys: '',
+          })
+        else if (v === 'transfer')
+          setFilter({
+            ...filters,
+            kind: filters.kind === TRANSFER_KINDS ? '' : TRANSFER_KINDS,
+            newTrades: '',
+            multiBuys: '',
+          })
+        else if (v === 'auth')
+          setFilter({
+            ...filters,
+            kind: filters.kind === AUTH_KINDS ? '' : AUTH_KINDS,
+            newTrades: '',
+            multiBuys: '',
+          })
+        break
+      case 'spam':
+        setFilter({ ...filters, hideSpam: filters.hideSpam === '1' ? '0' : '1' })
+        break
+      case 'txtypes': {
+        const picked = new Set(filters.kind ? filters.kind.split(',').filter(Boolean) : [])
+        modal(
+          '选择交易类型（可多选）',
+          `<div class="line limits">
+            ${btn('pickKinds', '', '交易 Swap', '', '', SWAP_KINDS)}
+            ${btn('pickKinds', '', 'DeFi 借贷/质押', '', '', DEFI_KINDS)}
+            ${btn('pickKinds', '', '转账', '', '', TRANSFER_KINDS)}
+            ${btn('pickKinds', '', '授权', '', '', AUTH_KINDS)}
+            ${btn('pickKinds', '', '清空', '', '', '')}
+          </div>
+          <div class="kindGrid">${Object.entries(actions)
+            .map(
+              ([k, label]) =>
+                `<label class="check kindOpt"><input type="checkbox" name="kinds" value="${k}" ${picked.has(k) ? 'checked' : ''}><span class="badge ${k}">${esc(label)}</span></label>`,
+            )
+            .join('')}</div>
+          <p>留空表示显示全部交易类型。</p>`,
+          (_data, form) => {
+            const vals = [...form.querySelectorAll('input[name="kinds"]:checked')].map((el) => el.value)
+            setFilter({ ...filters, kind: vals.join(','), newTrades: '', multiBuys: '' })
+          },
+          '应用类型',
+        )
+        break
+      }
+      case 'pickKinds': {
+        const set = new Set(v ? v.split(',') : [])
+        for (const el of dialog.querySelectorAll('input[name="kinds"]')) el.checked = set.has(el.value)
+        break
+      }
       case 'detail':
         details(rows[+v])
         break
@@ -776,37 +1155,94 @@ document.addEventListener('click', async (e) => {
       case 'history':
         dialog.close()
         location.hash = 'feed'
-        setFilter({ ...blank(), address: v })
+        setFilter({ ...blank(), hideSpam: filters.hideSpam, address: v })
         break
       case 'limit':
         dialog.querySelector('[name=min]').value = +v ? v : ''
         break
+      case 'mcPreset': {
+        const [minMc, maxMc] = v.split(':')
+        dialog.querySelector('[name=minMc]').value = minMc || ''
+        dialog.querySelector('[name=maxMc]').value = maxMc || ''
+        break
+      }
+      case 'agePreset':
+        dialog.querySelector('[name=maxAge]').value = v || ''
+        break
+      case 'mcfilter':
+        modal(
+          '市值（MC）与币龄筛选',
+          `<div class="line">
+            ${field('minMc', '最低市值 MC（USD）', filters.minMc, '不限', 'type="number" min="0" step="any"')}
+            ${field('maxMc', '最高市值 MC（USD）', filters.maxMc, '不限', 'type="number" min="0" step="any"')}
+          </div>
+          <div class="line limits">
+            ${btn('mcPreset', '', '不限 MC', '', '', ':')}
+            ${btn('mcPreset', '', '< $1M 早期', '', '', ':1000000')}
+            ${btn('mcPreset', '', '$100K–$10M', '', '', '100000:10000000')}
+            ${btn('mcPreset', '', '≥ $10M 蓝筹', '', '', '10000000:')}
+          </div>
+          ${field('maxAge', '代币最大开盘时长（小时）', filters.maxAge, '不限币龄', 'type="number" min="0" step="any"')}
+          <div class="line limits">
+            ${btn('agePreset', '', '不限币龄', '', '', '')}
+            ${btn('agePreset', '', '≤ 1小时', '', '', '1')}
+            ${btn('agePreset', '', '≤ 24小时', '', '', '24')}
+            ${btn('agePreset', '', '≤ 7天', '', '', '168')}
+            ${btn('agePreset', '', '≤ 30天', '', '', '720')}
+          </div>
+          <p>MC 与币龄来自 DexScreener / GeckoTerminal 实时池数据；设置筛选后仅显示已获取到对应数据的代币交易。</p>`,
+          (f) =>
+            setFilter({
+              ...filters,
+              minMc: +f.minMc > 0 ? f.minMc : '',
+              maxMc: +f.maxMc > 0 ? f.maxMc : '',
+              maxAge: +f.maxAge > 0 ? f.maxAge : '',
+            }),
+          '应用筛选',
+        )
+        break
       case 'filter':
         modal(
-          '筛选动态',
+          '金额与分组筛选',
           groupSelect(filters.group) +
-            field(
-              'min',
-              '最低估值（USD）',
-              filters.min,
-              '不限金额',
-              'type="number" min="0" step="any" inputmode="decimal"',
-            ) +
-            `<div class="line limits">${[0, 1, 10, 100, 1000].map((n) => btn('limit', '', n ? '$' + n : '不限', '', '', n)).join('')}</div>
+            `<div class="line">
+              ${field('min', '最低估值（USD）', filters.min, '不限', 'type="number" min="0" step="any" inputmode="decimal"')}
+              ${field('max', '最高估值（USD）', filters.max, '不限', 'type="number" min="0" step="any" inputmode="decimal"')}
+            </div>` +
+            `<div class="line limits">${[0, 10, 100, 1000, 10000].map((n) => btn('limit', '', n ? '≥ ' + compactUsd(n) : '不限', '', '', n)).join('')}</div>
           <label class="check"><input type="checkbox" name="unknown" value="1" ${filters.unknown === '1' ? 'checked' : ''}>保留暂无估值的交易</label>
           <label class="check"><input type="checkbox" name="keepAuth" value="1" ${filters.keepAuth !== '0' ? 'checked' : ''}>保留授权与撤销授权</label>
-          <p>按未舍入的单边估值筛选，包含等于门槛的交易。设置正数门槛后，勾选「保留暂无估值」可立即看到正在查价的新币，补价后自动重新筛选。</p>`,
+          <p>按未舍入的单边估值筛选，支持设置最低与最高金额区间。刷新页面后筛选条件会自动保留。</p>`,
           (f) =>
             setFilter({
               ...filters,
               ...f,
               min: +f.min > 0 ? f.min : '',
-              unknown: +f.min > 0 && f.unknown ? '1' : '',
-              keepAuth: +f.min > 0 ? (f.keepAuth ? '1' : '0') : '',
+              max: +f.max > 0 ? f.max : '',
+              unknown: (+f.min > 0 || +f.max > 0) && f.unknown ? '1' : '',
+              keepAuth: +f.min > 0 || +f.max > 0 ? (f.keepAuth ? '1' : '0') : '',
             }),
           '应用筛选',
         )
         break
+      case 'setChains': {
+        const evmSelected = addresses.filter((a) => chainType(a) === 'evm')
+        if (!evmSelected.length) {
+          toast('请先选择至少一个 EVM 钱包')
+          break
+        }
+        modal(
+          `批量定制监控网络（${evmSelected.length} 个 EVM 钱包）`,
+          chainPickerHtml([]) + '<p>Solana 钱包不受此设置影响。</p>',
+          (_data, form) => {
+            const chains = readPickedChains(form, evmSelected[0])
+            return write('chains', { addresses: evmSelected, chains })
+          },
+          '保存网络设置',
+        )
+        bindChainPicker(dialog.querySelector('form'), null)
+        break
+      }
       case 'save':
         modal(
           '保存筛选',
@@ -840,15 +1276,27 @@ document.addEventListener('click', async (e) => {
         }
         break
       case 'sound':
+        sound = !sound
+        localStorage.setItem('sound', sound ? '1' : '0')
         if (sound) {
-          sound.close()
-          sound = null
+          unlockAudio()
+          beep(true)
+          toast('已开启响铃提醒')
         } else {
-          sound = new AudioContext()
-          beep()
+          if (audioCtx && audioCtx.state !== 'closed') audioCtx.close().catch(() => {})
+          audioCtx = null
+          toast('已静音')
         }
         top()
         break
+      case 'logout': {
+        const response = await fetch('/auth/logout', {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+        })
+        if (!response.ok) throw Error('退出失败，请重试')
+        location.replace('/')
+        break
+      }
       case 'status':
         await current()
         health()
@@ -946,9 +1394,18 @@ function refreshFeed() {
   pending = setTimeout(async () => {
     pending = null
     if (page() === 'feed' && (paused || rows.length > 60 || scrollY > 160)) {
-      paused = true
-      waiting = true
-      top()
+      try {
+        const probe = await api('feed?' + new URLSearchParams({ ...filters, limit: '1' }))
+        const newest = probe.items?.[0]
+        if (newest && newest.id !== rows[0]?.id) {
+          paused = true
+          waiting = true
+          beep()
+          top()
+        }
+      } catch {
+        /* ignore probe errors */
+      }
       return
     }
     const before = rows[0]?.id
@@ -980,7 +1437,13 @@ function connect() {
   sse?.close()
   lastHeartbeat = Date.now()
   const socket = (sse = new EventSource('/api/stream'))
+  socket.addEventListener('expired', () => location.replace('/'))
   socket.onerror = () => {
+    if (sse === socket && socket.readyState === EventSource.CLOSED) {
+      fetch('/api/status').then((r) => {
+        if (r.status === 401) location.replace('/')
+      }).catch(() => {})
+    }
     if (sse === socket) lost()
   }
   socket.onmessage = async (e) => {

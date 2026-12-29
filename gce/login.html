@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>opencielo · 团队登录</title>
+  <link rel="icon" href="/mark.svg">
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#0e1018;color:#f5f6fc;font:15px/1.6 system-ui,sans-serif;display:grid;place-items:center;min-height:100svh;padding:22px}
+    main{width:min(100%,396px)}
+    header{display:flex;align-items:center;gap:10px;font-size:23px;font-weight:650;letter-spacing:-.5px}
+    h1{font-size:26px;margin:40px 0 6px}
+    p{color:#a5adc4;margin:0 0 26px}
+    label{font-weight:500;font-size:14px}
+    input,button{width:100%;padding:13px 14px;border-radius:10px;font:inherit;font-size:16px;color:inherit}
+    input{background:#1a1e2b;border:1px solid #363c51;margin:8px 0 16px}
+    button{background:#6551e8;cursor:pointer;border:0;font-weight:600}
+    button:hover{background:#7867ff}button:disabled{opacity:.6}
+    :focus-visible{outline:2px solid #ab9fff;outline-offset:3px}
+    #status{margin-top:18px;min-height:50px;font-size:14px;color:#cbc5ff}
+    summary{cursor:pointer;color:#a5adc4;font-size:14px;margin:16px 0 8px}
+    details p{margin:8px 0;font-size:14px}
+  </style>
+  <script src="/auth/login.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><img src="/mark.svg" alt="" width="38" height="38">opencielo</header>
+    <h1>登录团队监控台</h1>
+    <p id="hint">请输入已获授权的邮箱。我们会向该邮箱发送一次性登录链接。</p>
+    <form method="post">
+      <label for="email">团队邮箱</label>
+      <input id="email" type="email" placeholder="name@example.com" required maxlength="254" autocomplete="email" autocapitalize="off">
+      <details id="alternative">
+        <summary>邮件链接打不开？</summary>
+        <p>复制邮件中的登录链接，粘贴到这里完成验证。请勿将链接转发给他人。</p>
+        <input id="link" type="password" aria-label="一次性登录链接" placeholder="粘贴完整链接" autocomplete="off" maxlength="4096">
+      </details>
+      <button id="go" type="submit">发送登录链接</button>
+    </form>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>

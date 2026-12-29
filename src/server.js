@@ -41,12 +41,13 @@ for (const c of Object.keys(networks)) {
   if (!chains.includes(c)) status[c] = { state: 'off' }
   else if (c === 'sol') runSol(db, status)
   else {
-    const repair = !streams || process.env.ALCHEMY_REPAIR !== '0'
-    if (repair && streams && /alchemy\.com/i.test(process.env[c.toUpperCase() + '_RPC'] || ''))
+    const hasStream = !!streams?.supports?.(c)
+    const repair = !hasStream || process.env.ALCHEMY_REPAIR !== '0'
+    if (repair && hasStream && /alchemy\.com/i.test(process.env[c.toUpperCase() + '_RPC'] || ''))
       throw Error('请移除重复的 Alchemy 扫块 RPC，避免消耗免费额度。')
     // Status may be requested while the first chain ID or block is still in flight.
     status[c] = { state: repair ? 'slow' : 'idle' }
-    streams?.add(c, repair)
+    if (hasStream) streams.add(c, repair)
     if (repair) runEvm(c, db, status)
   }
 }

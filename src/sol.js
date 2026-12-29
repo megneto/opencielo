@@ -1,10 +1,164 @@
 import { rpcFor, urls, sleep, safeError } from './rpc.js'
 import { budget, repairSeconds } from './budget.js'
 import { delta, activity } from './events.js'
-const symbols = {
-  So11111111111111111111111111111111111111112: 'WSOL',
+
+const WSOL = 'So11111111111111111111111111111111111111112'
+const SOL_SYMBOLS = {
+  [WSOL]: 'WSOL',
   EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: 'USDC',
+  Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: 'USDT',
+  '2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH': 'USDG',
+  USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB: 'USD1',
+  JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN: 'JUP',
+  '27G8MtK7VtTcCHkpASjSDdkWWYfoqT6ggEuKidVJidD4': 'JLP',
+  J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn: 'JitoSOL',
+  mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So: 'mSOL',
+  bSo13r4TkiE4KumL71LsHTPpL2euBYLFx6h9HP3piy1: 'bSOL',
+  DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263: 'BONK',
+  EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm: 'WIF',
+  '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R': 'RAY',
+  HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3: 'PYTH',
+  '6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN': 'TRUMP',
+  '2zMMhcVQEXDtdEjfvsFS7S7D5oUodfJHE8vd1gnBouau': 'PENGU',
+  cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij: 'cbBTC',
+  '3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh': 'WBTC',
+  '7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs': 'WETH',
 }
+
+// Verified Solana mainnet program directory (routers, DEXs, launchpads, lending, staking, bridges)
+const SOL_PROGRAMS = new Map([
+  ['JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4', { name: 'Jupiter v6', protocol: 'Jupiter', role: 'router', prio: 10 }],
+  ['JUP4Fb2cqiRUcaTHdrPC8h2gNsA2ETXiPDD33WcGuJB', { name: 'Jupiter v4', protocol: 'Jupiter', role: 'router', prio: 9 }],
+  ['DCA265Vj8a9CEuX1eb1LWRnDT7uK6q1xLpFtGeoknQ3', { name: 'Jupiter DCA', protocol: 'Jupiter DCA', role: 'router', prio: 11 }],
+  ['jupoNjAxXgZ4rjzxzPMP4oxduvQsQtZzyknqvzYNrNu', { name: 'Jupiter Limit', protocol: 'Jupiter Limit', role: 'router', prio: 11 }],
+  ['6m2CDdhRgxpH4WjvdzxAYbGxwdGUz5MziiL5jek2kBma', { name: 'OKX DEX Router', protocol: 'OKX DEX', role: 'router', prio: 10 }],
+  ['DF1ow4tspfHX9JwWJsAb9epbkA8hmpSEAtxXy1V27QBH', { name: 'DFlow Router', protocol: 'DFlow', role: 'router', prio: 9 }],
+  ['proVF4pMXVaYqmy4NjniPh4pqKNfMmsihgd4wdkCX3u', { name: 'Titan Router', protocol: 'Titan', role: 'router', prio: 9 }],
+  ['6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P', { name: 'Pump.fun', protocol: 'Pump.fun', role: 'dex', prio: 8 }],
+  ['pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA', { name: 'PumpSwap', protocol: 'PumpSwap', role: 'dex', prio: 8 }],
+  ['675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8', { name: 'Raydium AMM', protocol: 'Raydium', role: 'dex', prio: 7 }],
+  ['CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK', { name: 'Raydium CLMM', protocol: 'Raydium', role: 'dex', prio: 7 }],
+  ['CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C', { name: 'Raydium CPMM', protocol: 'Raydium', role: 'dex', prio: 7 }],
+  ['LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj', { name: 'Raydium LaunchLab', protocol: 'Raydium', role: 'dex', prio: 8 }],
+  ['whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc', { name: 'Orca Whirlpool', protocol: 'Orca', role: 'dex', prio: 7 }],
+  ['LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo', { name: 'Meteora DLMM', protocol: 'Meteora', role: 'dex', prio: 7 }],
+  ['Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB', { name: 'Meteora Pools', protocol: 'Meteora', role: 'dex', prio: 7 }],
+  ['cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG', { name: 'Meteora DAMM v2', protocol: 'Meteora', role: 'dex', prio: 7 }],
+  ['dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN', { name: 'Meteora DBC', protocol: 'Meteora', role: 'dex', prio: 8 }],
+  ['PhoeNiXZ8ByJGLkxNfZRnkUfjvmuYqLR89jjFHGqdXY', { name: 'Phoenix', protocol: 'Phoenix', role: 'dex', prio: 7 }],
+  ['opnb2LAfJYbRMAHHvqjCwQxanZn7ReEHp1k81EohpZb', { name: 'OpenBook v2', protocol: 'OpenBook', role: 'dex', prio: 6 }],
+  ['MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagDL3qcqUQTrG', { name: 'Moonshot', protocol: 'Moonshot', role: 'dex', prio: 8 }],
+  ['KLend2g3cP87fffoy8q1mQqGKjrxjC8boSyAYavgmjD', { name: 'Kamino Lend', protocol: 'Kamino', role: 'lending', prio: 12 }],
+  ['KVauGMspG5k6rtzrqqn7WNn3oZdyKqLKwK2XUWH9BFM', { name: 'Kamino Vault', protocol: 'Kamino', role: 'lending', prio: 12 }],
+  ['MFv2hWf31Z9kbCa1snEPYctwafyhdvnV7FZnsebVacA', { name: 'marginfi', protocol: 'marginfi', role: 'lending', prio: 12 }],
+  ['So1endDq2YkqhipRh3WViPa8hdiSpxWy6z3Z6tMCpAo', { name: 'Save (Solend)', protocol: 'Save', role: 'lending', prio: 12 }],
+  ['dRiftyHA39MWEi3m9aunc5MzRF1JYuBsbn6VPcn33UH', { name: 'Drift', protocol: 'Drift', role: 'lending', prio: 12 }],
+  ['PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu', { name: 'Jupiter Perps', protocol: 'Jupiter Perps', role: 'defi', prio: 11 }],
+  ['Stake11111111111111111111111111111111111111', { name: 'Solana Stake', protocol: 'Solana Stake', role: 'staking', prio: 11 }],
+  ['MarBmsSgKXdrN1egZf5sqe1TMai9K1rChYNDJgjq7aD', { name: 'Marinade', protocol: 'Marinade', role: 'staking', prio: 11 }],
+  ['SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy', { name: 'Stake Pool', protocol: 'Jito / StakePool', role: 'staking', prio: 11 }],
+  ['Jito4APyf642JPZPx3hGc6WWJ8zPKtRbRs4P815Awbb', { name: 'Jito', protocol: 'Jito', role: 'staking', prio: 11 }],
+  ['src5qyZHqTqecJV4aY6Cb6zDZLMDzrDKKezs22MPHr4', { name: 'deBridge', protocol: 'deBridge', role: 'bridge', prio: 12 }],
+  ['wormDTUJ6AWPNvk59vGQbDvGJmqbDTdgWgAqcLBCgUb', { name: 'Wormhole', protocol: 'Wormhole', role: 'bridge', prio: 12 }],
+  ['CCTPiPYPc6AsJuwueEnWgSgucamXDZwBd53dQ11YiKX3', { name: 'Circle CCTP', protocol: 'Circle CCTP', role: 'bridge', prio: 12 }],
+])
+
+function analyzeSolTx(address, t, map) {
+  const { meta: m, transaction: tx } = t
+  const progIds = new Set()
+  const addKey = (k) => {
+    const id = typeof k === 'string' ? k : k?.pubkey
+    if (id) progIds.add(id)
+  }
+  for (const k of tx.message?.accountKeys || []) addKey(k)
+  for (const k of m.loadedAddresses?.writable || []) addKey(k)
+  for (const k of m.loadedAddresses?.readonly || []) addKey(k)
+  const allIx = [
+    ...(tx.message?.instructions || []),
+    ...(m.innerInstructions || []).flatMap((g) => g.instructions || []),
+  ]
+  for (const ix of allIx) if (ix?.programId) progIds.add(ix.programId)
+  const logs = m.logMessages || []
+  for (const line of logs) {
+    const hit = /^Program ([1-9A-HJ-NP-Za-km-z]{32,44}) invoke /.exec(line)
+    if (hit) progIds.add(hit[1])
+  }
+
+  let best = null,
+    bestId = ''
+  for (const pid of progIds) {
+    const info = SOL_PROGRAMS.get(pid)
+    if (info && (!best || info.prio > best.prio)) {
+      best = info
+      bestId = pid
+    }
+  }
+
+  // Extract instruction names from program logs
+  const ixNames = []
+  for (const line of logs) {
+    const match = /Instruction:\s*([A-Za-z0-9_]+)/i.exec(line)
+    if (match) ixNames.push(match[1].toLowerCase())
+  }
+  const hasIx = (re) => ixNames.some((n) => re.test(n))
+
+  const nonZero = [...map.values()].filter((l) => l.raw !== 0n)
+  const hasIn = nonZero.some((l) => l.raw > 0n)
+  const hasOut = nonZero.some((l) => l.raw < 0n)
+
+  let kindOverride = ''
+  if (best?.role === 'bridge') {
+    kindOverride = 'bridge'
+  } else if (best?.role === 'lending') {
+    if (hasIx(/liquidat/)) kindOverride = 'liquidate'
+    else if (hasIx(/borrow/)) kindOverride = 'borrow'
+    else if (hasIx(/repay/)) kindOverride = 'repay'
+    else if (hasIx(/withdraw|redeem/)) kindOverride = 'withdraw'
+    else if (hasIx(/deposit|supply/)) kindOverride = 'deposit'
+    else if (hasIx(/claim|harvest|reward/)) kindOverride = 'claim'
+  } else if (best?.role === 'staking') {
+    if (hasIx(/claim|harvest|reward/)) kindOverride = 'claim'
+    else if (hasIx(/unstake|deactivate|withdraw/)) kindOverride = 'unstake'
+    else if (hasIx(/stake|delegate|deposit/)) kindOverride = 'stake'
+  } else if (best?.role === 'dex' || best?.role === 'router') {
+    if (hasIx(/addliquidity|increaseliquidity|openposition|initposition/)) kindOverride = 'lp_add'
+    else if (hasIx(/removeliquidity|decreaseliquidity|closeposition/)) kindOverride = 'lp_remove'
+    else if (hasIx(/collectfee|claimfee|claimreward/)) kindOverride = 'claim'
+  } else if (hasIx(/claim|airdrop|reward/) && hasIn && !hasOut) {
+    kindOverride = 'claim'
+  }
+
+  // Extract direct transfer counterparty when no protocol matched
+  let peer = bestId
+  if (!best) {
+    for (const ix of tx.message?.instructions || []) {
+      const p = ix?.parsed
+      if (!p || !['transfer', 'transferChecked'].includes(p.type)) continue
+      const info = p.info || {}
+      const src = info.source || info.authority
+      const dst = info.destination
+      if (src === address && dst && dst !== address) {
+        peer = dst
+        break
+      }
+      if (dst === address && src && src !== address) {
+        peer = src
+        break
+      }
+    }
+  }
+
+  if (!best && !kindOverride && !peer) return { peer: '', meta: null }
+  return {
+    peer,
+    meta: {
+      ...(kindOverride ? { kindOverride } : {}),
+      ...(best?.protocol ? { protocol: best.protocol } : {}),
+      ...(best?.name ? { peerLabel: best.name } : {}),
+    },
+  }
+}
+
 export function decodeSol(address, t) {
   const { meta: m, transaction: tx, slot, blockTime } = t
   if (!m || m.err || !blockTime) return
@@ -26,10 +180,18 @@ export function decodeSol(address, t) {
           b.mint,
           sign * BigInt(b.uiTokenAmount.amount),
           b.uiTokenAmount.decimals,
-          symbols[b.mint],
+          SOL_SYMBOLS[b.mint],
         )
   }
-  return activity('sol', address, tx.signatures[0], slot, blockTime, map)
+  // When a Solana DEX swap uses WSOL and opens/closes a token account, strip tiny rent dust
+  // (<= 0.003 SOL) from native SOL so the swap classifies cleanly as buy/sell instead of multi.
+  const nonZero = [...map.values()].filter((l) => l.raw !== 0n)
+  if (nonZero.length === 3 && map.has(WSOL) && map.has('native')) {
+    const nat = map.get('native')
+    if (nat && (nat.raw < 0n ? -nat.raw : nat.raw) <= 3_000_000n) map.delete('native')
+  }
+  const { peer, meta } = analyzeSolTx(address, t, map)
+  return activity('sol', address, tx.signatures[0], slot, blockTime, map, peer, meta)
 }
 const cfg = { commitment: 'confirmed', encoding: 'jsonParsed', maxSupportedTransactionVersion: 1 }
 export async function repairIndexed(a, start, prev, call, consume) {

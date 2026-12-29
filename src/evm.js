@@ -1,7 +1,8 @@
 import sha3 from './vendor/js-sha3.cjs'
-import { activity, delta, cleanSymbol, units } from './events.js'
+import { activity, delta, cleanSymbol, units, quotes } from './events.js'
 import { pool, hex, rpcFor, safeError } from './rpc.js'
 import { networks, short } from '../web/shared.js'
+import { analyzeReceipt, addressInfo } from './classify.js'
 export const APPROVAL = '0x' + sha3.keccak256('Approval(address,address,uint256)')
 export const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 const metadata = new Map()
@@ -59,6 +60,8 @@ async function allowance(chain, watched, tx, rc, time, lookup) {
     return
   const raw = BigInt(value)
   const { d, symbol } = await lookup(id, rc.blockNumber)
+  const peer = '0x' + spender.slice(-40)
+  const pInfo = addressInfo(peer)
   return {
     chain,
     address,
@@ -66,7 +69,9 @@ async function allowance(chain, watched, tx, rc, time, lookup) {
     height: Number(rc.blockNumber),
     time,
     kind: raw === 0n ? 'revoke' : 'approve',
-    peer: '0x' + spender.slice(-40),
+    peer,
+    ...(pInfo?.name ? { peerLabel: pInfo.name } : {}),
+    ...(pInfo?.protocol ? { protocol: pInfo.protocol } : {}),
     legs: [{ id, symbol: symbol || short(id), amount: raw === 0n ? '0' : units(raw, d) }],
     allowanceRaw: String(raw),
     unlimited: raw === (1n << 256n) - 1n,
@@ -98,6 +103,14 @@ export async function decode(chain, watched, tx, rc, time, lookup) {
   const approval = await allowance(chain, watched, tx, rc, time, lookup)
   if (approval) result.push(approval)
   for (const [address, { map, peers }] of wallets) {
+    const peer = peers.size === 1 ? [...peers][0] : ''
+    const nonZero = [...map.values()].filter((l) => l.raw !== 0n)
+    const meta = nonZero.length
+      ? analyzeReceipt(chain, address, tx, rc, nonZero, peer, quotes)
+      : null
+    if (meta?.counterLeg && !map.has(meta.counterLeg.id)) {
+      delta(map, meta.counterLeg.id, meta.counterLeg.raw, null, null, true)
+    }
     await pool([...map.values()], 5, async (l) => {
       if (!l.raw) return
       Object.assign(
@@ -114,7 +127,8 @@ export async function decode(chain, watched, tx, rc, time, lookup) {
       Number(rc.blockNumber),
       time,
       map,
-      peers.size === 1 ? [...peers][0] : '',
+      peer,
+      meta,
     )
     if (e) result.push(e)
   }
@@ -252,9 +266,11 @@ export async function scan(
   }
 }
 export function runEvm(chain, db, status) {
-  const rpc = rpcFor(chain)
+  const rpc = rpcFor(chain, { maxRps: Number(process.env[chain.toUpperCase() + '_REPAIR_RPS']) })
   const depth = Number(
-    process.env[chain.toUpperCase() + '_DEPTH'] ?? { eth: 2, bsc: 5, base: 4, arb: 10 }[chain],
+    process.env[chain.toUpperCase() + '_DEPTH'] ??
+      { eth: 2, bsc: 5, base: 4, arb: 10, hyper: 4, robin: 10 }[chain] ??
+      4,
   )
   let target,
     errors = 0,

@@ -1,16 +1,27 @@
-# opencielo · 团队钱包监控
+# opencielo · 自托管多链钱包监控台
 
-**0.6.0 网页订阅版** 请先看 [Alchemy + Helius 本机配置及用量保护](SUBSCRIPTIONS.md)。Windows 双击 Setup-opencielo.cmd 只输入两个节点密钥，再用 Check-opencielo.cmd 只读检查。通过 Start-opencielo.cmd 启动的版本会自动重载加密配置。
+一个轻量、零运行时依赖的自托管 Cielo 风格链上钱包实时监控系统：单个 Node.js 进程 + 本地 SQLite，原生 JS / CSS / SVG / SSE 构建，无需编译，MIT 许可。独立实现，不依赖 Cielo 账户、API 或代码。
 
-网页每 5 秒核对一次动态版本，断线或读取失败后会重试。暂停阅读或加载更多时，点击浮动提示即可回到最新动态。点击新交易可看首次入库来源与时间，旧记录不补造时间戳。
+### 核心特性
 
-**电脑关机后继续监控** 请看 [Cloudflare 群提醒与 VPS 完整版部署指南](DEPLOY.md)。新版支持 EVM 节点切换、限流冷却和断点补扫。
+- **7 条主流链实时覆盖**：Ethereum、BSC、Base、Arbitrum One、**HyperEVM**（ChainID `999`）、**Robinhood Chain**（ChainID `4663`）与 Solana；支持免费公共 RPC 与 Alchemy / Helius 混合订阅加速。
+- **单地址自定义监控链**：每个 EVM 地址默认监控全部已启用链，也支持单个或批量定制仅监控指定网络。
+- **深度交易行为解析与协议标签**：
+  - **EVM**：完整解析收据日志与路由结算路径，精准识别买入 / 卖出 / 兑换 / 借款 / 还款 / 存入 / 提取 / 质押 / 解押 / 加池 / 撤池 / 分红领奖 / 跨链 / 清算 / 包装解包 / 授权撤销，内置主流 DEX、聚合器、借贷与交易所标签库。
+  - **Solana**：内置 30+ 主流协议识别（Jupiter、OKX DEX、Pump.fun、PumpSwap、Raydium、Orca、Meteora、Kamino、marginfi、Save、Drift、Marinade、Jito、deBridge、Wormhole、CCTP 等）与日志语义分类。
+- **防仿冒代币图标 + 垃圾/粉尘自动屏蔽**：严格按「链 + 合约地址」校验官方代币图标，绝不按名称套用；自动标记疑似仿冒合约，默认折叠仿冒币、`< $1` 粉尘转账与无流动性的垃圾空投，且响铃提醒与当前筛选条件联动不误响。
+- **交易信号与高效盯盘界面**：
+  - 自动采集并展示代币 **市值（MC）** 与 **币龄（Token Age）**；
+  - 支持 **🚀 首买（新开仓）** 与 **🔥 多钱包共振（24h 内 ≥ 2 个关注钱包买入同币）** 标记与一键筛选；
+  - 支持 **多选交易类型**、金额上下限、MC/币龄筛选、筛选状态自动持久化、**Classic / Lite** 视图密度切换、**GMGN / DexScreener** 一键直达与浏览器双音提示音。
 
-用一个 Node.js 进程和本地 SQLite 追踪 Ethereum、BSC、Base、Arbitrum One 与 Solana。网页用原生 JS、CSS、SVG 和 SSE，运行时无 npm 依赖，无需编译。MIT 许可。独立实现，不依赖 Cielo 账户、API 或代码。
+**本机订阅配置** 请先看 [Alchemy + Helius 本机配置及用量保护](SUBSCRIPTIONS.md)。Windows 双击 `Setup-opencielo.cmd` 隐藏输入节点密钥，再用 `Check-opencielo.cmd` 只读检查，通过 `Start-opencielo.cmd` 启动会自动重载加密配置。
+
+**电脑关机后继续监控** 请看 [Cloudflare 群提醒与 VPS 完整版部署指南](DEPLOY.md)。支持 EVM 节点切换、限流冷却和断点补扫；`gce/` 目录同时提供基于 Nginx + 邮箱一次性链接白名单网关的云端团队部署模板。
 
 ## 1. 启动
 
-网页只保留经典视图，默认深色。每个钱包的交易归在一起，按当前已加载记录中该钱包最新活动排序。主题偏好只保存在浏览器中。用 Ctrl+K 或 ⌘K 搜索。桌面端在顶部查看网络状态，移动端从菜单进入。HTTP 请求次数按进程累计，含重试，未包含 WebSocket 消息和外部估价。
+网页支持 **Classic / Lite** 视图密度与深浅色主题切换（默认深色）。每个钱包的交易归在一起，按当前已加载记录中该钱包最新活动排序。筛选与视图偏好自动保存在浏览器中。用 Ctrl+K 或 ⌘K 搜索。桌面端在顶部查看网络状态，移动端从菜单进入。HTTP 请求次数按进程累计，含重试，未包含 WebSocket 消息和外部估价。
 
 选节点前请看 [实时监控成本与延迟估算](HOSTING.md)。
 
@@ -25,7 +36,7 @@ npm start
 ## 2. 从 Cielo 迁移
 
 1. 打开 **钱包管理 → 批量导入**，粘贴文本或选择 UTF-8 CSV。兼容 [Cielo 的两列格式](https://docs.cielo.finance/wallet-tracking/my-wallets/bulk-import)。第一列是公开地址，名称和分组可选。没有私钥或助记词输入步骤。
-2. 地址可单独一行。可选表头为 `address,label,group`。含逗号的名称用双引号包住，字段内的双引号写两次。每条记录占一行。一次最多 2,000 行。重名钱包以地址区分，重复地址保留已有配置。EVM 地址转小写，Solana 保留大小写。请使用完整地址，不解析 ENS 或 .sol 域名。
+2. 地址可单独一行，也支持 `address,label,group` 或 Cielo 的 `Wallet,Label,List name,Alerts` 表头。第四列提醒设置不会导入。含逗号的名称用双引号包住，字段内的双引号写两次。每条记录占一行。一次最多 2,000 行。重名钱包以地址区分，重复地址保留已有配置。EVM 地址转小写，Solana 保留大小写。请使用完整地址，不解析 ENS 或 .sol 域名。导入前核对新增和重复数量，遇到不支持的链或无效行，可修正原文或明确勾选跳过问题行。修改文本或分组后需重新确认跳过。
 3. 分组可以在导入时统一指定，或勾选一批钱包后修改。每个地址一个分组。导出默认包含全部钱包，已勾选时只导出选中项。删除会同时删除对应历史，暂停会保留历史，恢复时从恢复时间起采集。
 4. 点击导航中的网络状态，确认相应网络已同步。首次启动从节点当前确认点开始，不拉取导入前的历史。钱包列表 24h 动态是本地过去 24 小时的记录数，包括采集时间不足一天的情况。每个地址在同一链同一笔交易只计一次。
 5. 在 **实时动态** 按分组、类型、链、估值、名称、地址、交易哈希、代币符号或完整合约筛选。点行查看原始数量、合约、区块、哈希与浏览器链接。筛选收藏保存在当前浏览器。钱包、交易与提醒规则存于团队共享数据库。声音只在开启后的页面有效，暂停刷新和向下阅读不会停止服务器采集。
@@ -52,7 +63,7 @@ npm start
 
 ## 5. 数据源、性能与覆盖边界
 
-**公共 RPC 适合试用。** 接近 1,000 个钱包或长期运行，请使用有足够配额的自建或专用节点。批量日志与 Solana RPC 服务商可看到监控地址及请求，价格服务可看到代币标识。团队若有隐私要求，请配置自己的节点并按需关闭估值。`CHAINS=eth,bsc,base,arb,sol` 可按需缩减。更换配置后需重启。
+**公共 RPC 适合试用。** 接近 1,000 个钱包或长期运行，请使用有足够配额的自建或专用节点。批量日志与 Solana RPC 服务商可看到监控地址及请求，价格服务可看到代币标识。团队若有隐私要求，请配置自己的节点并按需关闭估值。`CHAINS=eth,bsc,base,arb,hyper,robin,sol` 可按需缩减。更换配置后需重启。
 
 | 网络 | HTTP 配置 | 默认来源 | 确认策略 |
 | --- | --- | --- | --- |
@@ -60,6 +71,8 @@ npm start
 | BSC | BSC_RPC | PublicNode → BNB Chain | 5 块 |
 | Base | BASE_RPC | PublicNode → Base | 4 块 |
 | Arbitrum | ARB_RPC | Arbitrum → PublicNode | 10 块 |
+| HyperEVM | HYPER_RPC | Hyperliquid → Hypurrscan → Stakely | 4 块 |
+| Robinhood | ROBIN_RPC | Robinhood Chain Mainnet RPC | 10 块 |
 | Solana | SOL_RPC、SOL_WS | 主网公共节点 | confirmed |
 
 ### EVM

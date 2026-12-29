@@ -7,6 +7,23 @@ import sha3 from '../src/vendor/js-sha3.cjs'
 const a = '0x' + 'ab'.repeat(20),
   b = '0x' + 'bb'.repeat(20)
 const response = (result) => Response.json({ jsonrpc: '2.0', id: 1, result })
+test('repair pacing is local to one RPC client and does not delay live requests', async () => {
+  const seen = []
+  const client = (name, maxRps) => rpcFor('base', {
+    maxRps,
+    transport: async (_, opt) => {
+      if (JSON.parse(opt.body).method === 'eth_chainId') return response('0x2105')
+      seen.push(name)
+      return response('0x20')
+    },
+  })
+  const repair = client('repair', 25)
+  const live = client('live')
+  const started = performance.now()
+  await Promise.all([repair('eth_blockNumber'), repair('eth_blockNumber'), live('eth_blockNumber')])
+  assert.deepEqual(seen, ['live', 'repair', 'repair'])
+  assert.ok(performance.now() - started >= 65)
+})
 test('quota failure checks the backup chain ID, remembers provider, never leaks URL keys', async () => {
   const seen = []
   const rpc = rpcFor('bsc', {

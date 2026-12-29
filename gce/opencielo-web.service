@@ -1,0 +1,30 @@
+[Unit]
+Description=opencielo email access gateway
+After=network-online.target opencielo.service
+StartLimitIntervalSec=0
+
+[Service]
+User=ocweb
+Group=ocweb
+WorkingDirectory=/opt/opencielo
+UMask=0077
+LoadCredentialEncrypted=web:/etc/opencielo-web/web.cred
+ExecStart=/opt/opencielo/node --env-file=%d/web gce/gateway.mjs
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=/var/lib/opencielo /etc/opencielo
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LimitCORE=0
+MemoryMax=320M
+
+[Install]
+WantedBy=multi-user.target

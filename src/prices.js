@@ -1,4 +1,4 @@
-import { networks, short, isAllowance, chainType } from '../web/shared.js'
+import { networks, short, isAllowance, chainType, primaryTokenLeg } from '../web/shared.js'
 import { quotes, cleanSymbol } from './events.js'
 
 const wrapped = {
@@ -6,6 +6,8 @@ const wrapped = {
   base: '0x4200000000000000000000000000000000000006',
   arb: '0x82af49447d8a07e3bd95bd0d56f35241523fbab1',
   bsc: '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c',
+  hyper: '0x5555555555555555555555555555555555555555',
+  robin: '0x0bd7d308f8e1639fab988df18a8011f41eacad73',
   sol: 'So11111111111111111111111111111111111111112',
 }
 const normalize = (chain, id) => (chain === 'sol' ? id : id?.toLowerCase())
@@ -14,7 +16,8 @@ const geckoNetwork = (chain) => (chain === 'eth' ? 'eth' : network(chain))
 const contract = (chain, id) => (id === 'native' ? wrapped[chain] : normalize(chain, id))
 const llamaId = (chain, id) =>
   id === 'native'
-    ? 'coingecko:' + { SOL: 'solana', ETH: 'ethereum', BNB: 'binancecoin' }[networks[chain][1]]
+    ? 'coingecko:' +
+      { SOL: 'solana', ETH: 'ethereum', BNB: 'binancecoin', HYPE: 'hyperliquid' }[networks[chain][1]]
     : network(chain) + ':' + normalize(chain, id)
 const seconds = () => Math.floor(Date.now() / 1000)
 
@@ -44,7 +47,9 @@ function dexPools(chain, id, rows) {
       recent: Number(r.volume?.m5),
       pair: r.pairAddress,
       dex: r.dexId,
-      created: r.pairCreatedAt,
+      created: Number(r.pairCreatedAt) || null,
+      mc: Number(r.marketCap) || Number(r.fdv) || null,
+      fdv: Number(r.fdv) || null,
     }))
 }
 function geckoPools(chain, id, rows) {
@@ -61,8 +66,26 @@ function geckoPools(chain, id, rows) {
       recent: Number(a.volume_usd?.m5),
       pair: a.address,
       dex: r.dex?.data?.id,
-      created: Date.parse(a.pool_created_at),
+      created: Date.parse(a.pool_created_at) || null,
+      mc: Number(a.market_cap_usd) || Number(a.fdv_usd) || null,
+      fdv: Number(a.fdv_usd) || null,
     }))
+}
+function metaFromDexRows(chain, id, rows) {
+  const pools = dexPools(chain, id, rows)
+    .filter((p) => Number.isFinite(p.liquidity) && p.liquidity >= 500)
+    .sort((a, b) => b.liquidity - a.liquidity)
+  const best = pools[0]
+  if (!best) return null
+  return {
+    id,
+    symbol: best.symbol || '',
+    mc: Number.isFinite(best.mc) && best.mc > 0 ? best.mc : null,
+    fdv: Number.isFinite(best.fdv) && best.fdv > 0 ? best.fdv : null,
+    created: best.created ? Math.floor(best.created / 1000) : null,
+    liquidity: best.liquidity,
+    dex: cleanSymbol(best.dex || ''),
+  }
 }
 export function poolQuote(chain, id, source, rows, now = seconds()) {
   const pools = (source === 'DexScreener' ? dexPools : geckoPools)(chain, id, rows)
@@ -94,7 +117,9 @@ export function poolQuote(chain, id, source, rows, now = seconds()) {
       address: String(best.pair).slice(0, 100),
       dex: cleanSymbol(best.dex || ''),
       liquidity: best.liquidity,
-      created: Math.floor(best.created / 1000) || null,
+      created: best.created ? Math.floor(best.created / 1000) : null,
+      mc: Number.isFinite(best.mc) && best.mc > 0 ? best.mc : null,
+      fdv: Number.isFinite(best.fdv) && best.fdv > 0 ? best.fdv : null,
       quiet: !(best.recent > 0),
     },
   }
@@ -194,10 +219,20 @@ export function createPricer(request = fetch) {
         }
     }
     const missing = new Map()
+    const metaTargets = new Map()
     for (const { e, legs } of batch) {
       for (const l of legs) {
         const key = llamaId(e.chain, l.id)
         if (cached(key)) apply(e, l, cache.get(key).quote)
+      }
+      if (process.env.DEX_PRICES !== '0' && e.time >= seconds() - 300) {
+        const primary = primaryTokenLeg(e)
+        if (primary && !e.tokenMeta && !quotes.has(e.chain + ':' + normalize(e.chain, primary.id))) {
+          const id = normalize(e.chain, primary.id),
+            key = e.chain + ':' + id
+          if (!metaTargets.has(key)) metaTargets.set(key, { key, chain: e.chain, id, uses: [] })
+          metaTargets.get(key).uses.push({ e, l: primary })
+        }
       }
       if (e.usd != null || e.time < seconds() - 60 || process.env.DEX_PRICES === '0') continue
       for (const l of legs) {
@@ -208,14 +243,15 @@ export function createPricer(request = fetch) {
       }
     }
     const targets = [...missing.values()]
-    if (targets.length) flush()
+    const dexFetchMap = new Map()
+    for (const t of targets) dexFetchMap.set(t.key, t)
+    for (const t of metaTargets.values()) if (!dexFetchMap.has(t.key)) dexFetchMap.set(t.key, t)
+    const dexToFetch = [...dexFetchMap.values()].filter(
+      (t) => !cached('dex:' + t.key) && !cached('meta:' + t.key),
+    )
+    if (targets.length && !metaTargets.size) flush()
     await Promise.all(
-      Object.entries(
-        Object.groupBy(
-          targets.filter((t) => !cached('dex:' + t.key)),
-          (t) => t.chain,
-        ),
-      ).map(async ([chain, group]) => {
+      Object.entries(Object.groupBy(dexToFetch, (t) => t.chain)).map(async ([chain, group]) => {
         const ids = group.slice(0, 30)
         const data = await get(
           'DexScreener',
@@ -229,9 +265,19 @@ export function createPricer(request = fetch) {
           for (const t of ids) {
             const p = poolQuote(chain, t.id, 'DexScreener', data)
             remember('dex:' + t.key, p, 10)
+            remember('meta:' + t.key, metaFromDexRows(chain, t.id, data), 60)
           }
       }),
     )
+    for (const t of metaTargets.values()) {
+      const m = cached('meta:' + t.key) ? cache.get('meta:' + t.key).quote : null
+      if (!m) continue
+      for (const { e, l } of t.uses) {
+        if (!e.tokenMeta) e.tokenMeta = m
+        if (e.chain === 'sol' && l.id !== 'native' && m.symbol && l.symbol === short(l.id))
+          l.symbol = cleanSymbol(m.symbol) || l.symbol
+      }
+    }
     const last = []
     for (const t of targets) {
       const dk = 'dex:' + t.key,
@@ -262,6 +308,19 @@ export function createPricer(request = fetch) {
     )
     for (const t of last)
       if (cached(t.gk)) for (const { e, l } of t.uses) apply(e, l, cache.get(t.gk).quote)
+    for (const { e } of batch) {
+      if (!e.tokenMeta && e.pricePool && (e.pricePool.mc || e.pricePool.created)) {
+        const primary = primaryTokenLeg(e)
+        e.tokenMeta = {
+          id: primary?.id || e.pricedId || '',
+          mc: e.pricePool.mc || null,
+          fdv: e.pricePool.fdv || null,
+          created: e.pricePool.created || null,
+          liquidity: e.pricePool.liquidity || null,
+          dex: e.pricePool.dex || '',
+        }
+      }
+    }
   }
 }
 const enrich = createPricer()

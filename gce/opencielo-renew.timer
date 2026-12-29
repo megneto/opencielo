@@ -1,0 +1,10 @@
+[Unit]
+Description=Check opencielo HTTPS certificate every 8 hours
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=8h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

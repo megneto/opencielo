@@ -560,7 +560,7 @@ time {
   margin-bottom: 14px;
 }
 .wrow {
-  grid-template-columns: 22px 1.35fr 1.7fr 1fr 0.8fr 120px;
+  grid-template-columns: 22px 1.25fr 1.5fr 1.15fr 0.55fr 0.65fr 112px;
 }
 .wrow button {
   justify-content: flex-start;
@@ -649,6 +649,34 @@ form .identity {
 #error:empty {
   display: none;
 }
+#csvReview {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+#csvReview strong {
+  font-size: 15px;
+}
+.csvIssues {
+  max-height: 112px;
+  overflow: auto;
+  white-space: pre-wrap;
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.csvSkip {
+  flex-direction: row;
+  align-items: center;
+  cursor: pointer;
+  margin-top: 10px;
+}
+.csvSkip input {
+  margin: 0;
+  flex: none;
+}
 #toast {
   position: fixed;
   left: 50%;
@@ -688,7 +716,7 @@ form .identity {
   .wrow {
     gap: 9px;
     padding: 0 12px;
-    grid-template-columns: 18px 1.2fr 1.6fr 0.7fr 0.55fr 110px;
+    grid-template-columns: 18px 1.15fr 1.45fr 1fr 0.5fr 0.55fr 104px;
   }
 }
 @media (max-width: 1040px) {
@@ -1218,7 +1246,7 @@ form label.check {
     margin-bottom: 20px;
   }
   .bar {
-    max-width: 840px;
+    max-width: 1120px;
   }
   h1 {
     font-size: 23px;
@@ -1339,5 +1367,319 @@ form label.check {
 @media (max-width: 1040px) {
   #liveNotice {
     top: 12px;
+  }
+}
+
+.borrow {
+  background: #fff0e6;
+  color: #c2551a;
+}
+.repay {
+  background: #e6f7f2;
+  color: #0e7c61;
+}
+.deposit,
+.stake,
+.lp_add {
+  background: #e6f4ff;
+  color: #1c6bb8;
+}
+.withdraw,
+.unstake,
+.lp_remove {
+  background: #fff3db;
+  color: #a86411;
+}
+.claim {
+  background: #fef6d8;
+  color: #9e6b05;
+}
+.bridge {
+  background: #eceaff;
+  color: #5a43d6;
+}
+.liquidate {
+  background: #ffe5ea;
+  color: #c42343;
+}
+.wrap,
+.unwrap {
+  background: #eff2f8;
+  color: #556079;
+}
+[data-theme='dark'] .borrow {
+  background: #3a2216;
+  color: #ff9c66;
+}
+[data-theme='dark'] .repay {
+  background: #14332a;
+  color: #4ce0b3;
+}
+[data-theme='dark'] .deposit,
+[data-theme='dark'] .stake,
+[data-theme='dark'] .lp_add {
+  background: #142a40;
+  color: #6ab7ff;
+}
+[data-theme='dark'] .withdraw,
+[data-theme='dark'] .unstake,
+[data-theme='dark'] .lp_remove {
+  background: #372814;
+  color: #f6b655;
+}
+[data-theme='dark'] .claim {
+  background: #352b11;
+  color: #f4cc50;
+}
+[data-theme='dark'] .bridge {
+  background: #262044;
+  color: #a695ff;
+}
+[data-theme='dark'] .liquidate {
+  background: #3d1822;
+  color: #ff708c;
+}
+[data-theme='dark'] .wrap,
+[data-theme='dark'] .unwrap {
+  background: #232838;
+  color: #9fa8bf;
+}
+.proto {
+  color: var(--ink);
+  font-weight: 600;
+}
+.peerTag {
+  font-weight: 600;
+}
+.inferredTag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--lav);
+  color: var(--accent);
+  font-size: 11px;
+}
+.spoofTag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #ffe6ea;
+  color: #c92a48;
+  font-size: 11px;
+  font-weight: 600;
+  font-style: normal;
+  line-height: 1.4;
+}
+[data-theme='dark'] .spoofTag {
+  background: #3d1822;
+  color: #ff7b95;
+}
+/* Classic / Lite segmented toggle */
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--line);
+  gap: 2px;
+}
+.seg button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 12px;
+  color: var(--muted);
+}
+.seg button.on {
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 3px #0001;
+}
+[data-density='lite'] .thread {
+  margin-top: 14px;
+}
+[data-density='lite'] .who {
+  padding-bottom: 2px;
+}
+[data-density='lite'] .who .avatar {
+  width: 28px;
+  height: 28px;
+}
+[data-density='lite'] .entry {
+  min-height: 46px;
+  padding: 6px 4px 6px 0;
+  gap: 8px;
+}
+[data-density='lite'] .trade .leg,
+[data-density='lite'] .trade .leg b {
+  font-size: 13px;
+}
+[data-density='lite'] .trade .coin,
+[data-density='lite'] .network .coin {
+  width: 18px;
+  height: 18px;
+}
+[data-density='lite'] .trade small {
+  padding-left: 24px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+[data-density='lite'] .stamp small {
+  display: none;
+}
+/* Signal badges, MC, Age, Quick chart links */
+.signalTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  font-style: normal;
+  margin-left: 2px;
+  white-space: nowrap;
+}
+.signalTag.firstBuy {
+  background: #e1f8f0;
+  color: #077e5b;
+}
+.signalTag.multiBuy {
+  background: #fff0e0;
+  color: #c25112;
+}
+[data-theme='dark'] .signalTag.firstBuy {
+  background: #103229;
+  color: #55edb3;
+}
+[data-theme='dark'] .signalTag.multiBuy {
+  background: #3d2412;
+  color: #ff9d5c;
+}
+.mcTag {
+  color: var(--ink);
+  font-weight: 500;
+}
+.ageTag {
+  color: var(--muted);
+}
+.extLinks {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+}
+.extLinks a {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--lav);
+  color: var(--accent);
+  line-height: 1.5;
+}
+.extLinks a:hover {
+  filter: brightness(1.1);
+}
+.detailMeta {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.metaPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: var(--lav);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.detailLinks {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.extBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--hover);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.extBtn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* Spam toggle pill */
+.tabs .spamOn {
+  background: #e4f7f0;
+  color: #0a7d5c;
+  font-weight: 600;
+}
+.tabs .spamOff {
+  background: #fff1df;
+  color: #b46512;
+  font-weight: 600;
+}
+[data-theme='dark'] .tabs .spamOn {
+  background: #123128;
+  color: #55edb3;
+}
+[data-theme='dark'] .tabs .spamOff {
+  background: #382816;
+  color: #ffc173;
+}
+/* Multi-select kind grid & per-wallet chain picker */
+.kindGrid,
+.chainGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+.chainGrid[hidden] {
+  display: none;
+}
+.kindOpt,
+.chainOpt {
+  gap: 6px;
+  font-size: 13px;
+}
+.chainOpt .coin {
+  width: 17px;
+  height: 17px;
+}
+.chainBox {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 0;
+}
+.chainBox legend {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 0 6px;
+}
+.chainSummary {
+  font-size: 12px;
+  color: var(--muted);
+}
+.chainSummary.custom {
+  color: var(--accent);
+  font-weight: 500;
+}
+@media (max-width: 640px) {
+  .kindGrid,
+  .chainGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
