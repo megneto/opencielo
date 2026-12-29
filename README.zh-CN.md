@@ -18,7 +18,7 @@
 
 ## 为什么做 opencielo？
 
-**Cielo Finance 即将关闭（shut down）**，因此我开发并开源了这版自托管替代方案，方便有链上钱包追踪需求的人在自己本地电脑或 VPS 上轻松部署运行，完全掌控数据、节点成本与在线时间。
+Cielo Finance 即将关闭（shut down），因此我开发并开源了这版自托管替代方案，方便有链上钱包追踪需求的人在自己本地电脑或 VPS 上轻松部署运行，完全掌控数据、节点成本与在线时间。
 
 - 单个 Node.js 进程 + 内置 SQLite + 原生 JS / CSS / SVG / SSE，零第三方 npm 运行时依赖，无需编译。
 - 100% 独立实现，不依赖任何 Cielo 账号、API 或代码，MIT 开源许可。
@@ -27,11 +27,11 @@
 
 ## 核心特性
 
-- **开箱支持 7 条链**：Ethereum、BSC、Base、Arbitrum One、**HyperEVM**、**Robinhood Chain** 与 Solana；支持免费公共 RPC，也可接入 Alchemy / Helius 实时流加速。
+- **开箱支持 7 条链**：Ethereum、BSC、Base、Arbitrum One、HyperEVM、Robinhood Chain 与 Solana；支持免费公共 RPC，也可接入 Alchemy / Helius 实时流加速。
 - **单地址自定义监控链**：EVM 地址默认监控全部已启用网络，也支持单个或批量指定只监控特定链，过滤噪音并节省节点开销。
 - **EVM & Solana 深度交易解析**：完整解析 DEX 交易与路由结算、借贷、还款、存取、质押、加撤池、分红领奖、跨链、包装解包与 ERC-20 授权撤销；Solana 内置 30+ 主流协议识别（Jupiter、Pump.fun、PumpSwap、Raydium、Orca、Meteora、Kamino、marginfi、Drift、Jito、deBridge、Wormhole 等）。
 - **防仿冒代币图标 + 垃圾/粉尘自动屏蔽**：严格按「链 + 合约地址」匹配官方图标（绝不按代币名套用），自动标出疑似仿冒合约，默认折叠仿冒币、`< $1` 粉尘转账与无流动性的垃圾空投；响铃与 Telegram 推送均自动过滤噪音。
-- **交易信号与高效盯盘**：自动采集并展示代币 **市值（MC）** 与 **币龄（Token Age）**，支持 **🚀 首买（新开仓）** 与 **🔥 多钱包共振（24h 内 ≥ 2 个关注钱包买入）** 一键筛选、多选交易类型、筛选自动持久化、**Classic / Lite** 视图切换以及 **GMGN / DexScreener** 一键直达。
+- **交易信号与高效盯盘**：自动采集并展示代币市值（MC）与币龄（Token Age），支持首次买入与多钱包共振（24h 内 ≥ 2 个关注钱包买入）一键筛选、多选交易类型、筛选自动持久化、Classic / Lite 视图切换以及 GMGN / DexScreener 一键直达。
 - **平滑迁移 Cielo 与 Telegram 提醒**：直接导入 Cielo 导出的 CSV（单批最多 2,000 行，仅需公开地址），支持按链、钱包、分组、行为类型、代币合约和美元金额配置 Telegram 推送规则。
 
 ---
@@ -40,19 +40,19 @@
 
 | 网络 | 链标识 | 原生币 | 默认公共 RPC | 确认深度 |
 | --- | --- | --- | --- | --- |
-| **Ethereum** | `eth` | ETH | PublicNode → dRPC | 2 块 |
-| **BSC** | `bsc` | BNB | PublicNode → BNB Chain | 5 块 |
-| **Base** | `base` | ETH | PublicNode → Base | 4 块 |
-| **Arbitrum One** | `arb` | ETH | Arbitrum → PublicNode | 10 块 |
-| **HyperEVM** | `hyper` | HYPE | Hyperliquid → Hypurrscan → Stakely | 4 块 |
-| **Robinhood Chain** | `robin` | ETH | Robinhood Chain Mainnet RPC | 10 块 |
-| **Solana** | `sol` | SOL | Solana 主网公共节点 | `confirmed` |
+| Ethereum | `eth` | ETH | PublicNode → dRPC | 2 块 |
+| BSC | `bsc` | BNB | PublicNode → BNB Chain | 5 块 |
+| Base | `base` | ETH | PublicNode → Base | 4 块 |
+| Arbitrum One | `arb` | ETH | Arbitrum → PublicNode | 10 块 |
+| HyperEVM | `hyper` | HYPE | Hyperliquid → Hypurrscan → Stakely | 4 块 |
+| Robinhood Chain | `robin` | ETH | Robinhood Chain Mainnet RPC | 10 块 |
+| Solana | `sol` | SOL | Solana 主网公共节点 | `confirmed` |
 
 ---
 
 ## 快速开始
 
-环境要求：**[Node.js 24 或更高版本](https://nodejs.org/)**（使用内置 `node:sqlite`）。
+环境要求：[Node.js 24 或更高版本](https://nodejs.org/)（使用内置 `node:sqlite`）。
 
 ### 本地运行
 
@@ -63,7 +63,7 @@ cp .env.example .env   # 可选：自定义 RPC、启用链或 Telegram 配置
 npm start
 ```
 
-打开 [http://127.0.0.1:4317](http://127.0.0.1:4317)。Windows 用户也可以直接双击 `Start-opencielo.cmd` 启动（或双击 `Setup-opencielo.cmd` 通过系统 DPAPI 加密保存 Alchemy / Helius 密钥）。
+在浏览器打开 [http://127.0.0.1:4317](http://127.0.0.1:4317)（`127.0.0.1` 仅指代运行服务的那台本机电脑）。Windows 用户也可以直接双击 `Start-opencielo.cmd` 启动（或双击 `Setup-opencielo.cmd` 通过系统 DPAPI 加密保存 Alchemy / Helius 密钥）。
 
 ### Docker / VPS 常驻部署
 
@@ -78,9 +78,13 @@ docker compose up -d --build
 
 ## 从 Cielo 迁移
 
-1. 在 Cielo 导出钱包列表 CSV。
-2. 在 `opencielo` 打开 **钱包管理 → 批量导入**，上传或粘贴 CSV（原生兼容 `address,label,group` 及 Cielo 的 `Wallet,Label,List name,Alerts` 表头）。
-3. 核对导入预览（重复项、无效行、EVM/Solana 数量）后确认导入，全程仅使用公开地址。
+1. 从 Cielo 导出监控钱包列表：
+   - 登录 [app.cielo.finance](https://app.cielo.finance)，进入 **Tracking → Tracked Wallets**（或 **My Wallets / Lists** 页面）。
+   - 点击 **Export CSV** 导出关注钱包列表（含免费版在内均支持）。如使用 Cielo Telegram 机器人，也可发送 `/list` 查看已跟踪地址。
+   - 注意：只导出关注钱包的公开地址 CSV，切勿导入 Cielo 交易钱包的私钥。
+2. 导入到 `opencielo`：
+   - 打开 **钱包管理 → 批量导入**，上传或粘贴 CSV（原生兼容 `address,label,group` 及 Cielo 的 `Wallet,Label,List name,Alerts` 表头，第 4 列提醒配置会自动忽略，单批最多 2,000 行）。
+   - 在导入预览中核对重复项、不支持的链或异常行，确认后即可开始监控。
 
 ---
 

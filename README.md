@@ -18,7 +18,7 @@
 
 ## Why opencielo?
 
-**Cielo Finance is shutting down soon.** `opencielo` is an open-source, self-hosted alternative built for traders, researchers, and teams who want to keep tracking wallets locally or on their own VPS—with full control over data, RPC costs, and uptime.
+Cielo Finance is shutting down soon. `opencielo` is an open-source, self-hosted alternative built for traders, researchers, and teams who want to keep tracking wallets locally or on their own VPS—with full control over data, RPC costs, and uptime.
 
 - Single Node.js process + built-in SQLite + vanilla JS/CSS/SVG/SSE (zero runtime npm dependencies, no build step).
 - Fully independent implementation—no Cielo account, API, or proprietary code required.
@@ -27,11 +27,11 @@
 
 ## Features
 
-- **7 Chains Out of the Box**: Ethereum, BSC, Base, Arbitrum One, **HyperEVM**, **Robinhood Chain**, and Solana. Works with free public RPCs or hybrid Alchemy / Helius real-time streams.
+- **7 Chains Out of the Box**: Ethereum, BSC, Base, Arbitrum One, HyperEVM, Robinhood Chain, and Solana. Works with free public RPCs or hybrid Alchemy / Helius real-time streams.
 - **Per-Wallet Custom Chains**: Track all enabled chains by default, or assign specific networks to individual or bulk-selected EVM wallets.
 - **Deep EVM & Solana Parsing**: Decodes DEX swaps & settlement routers, lending/borrowing, staking, LP add/remove, claims, bridges, wraps, and ERC-20 approvals—plus 30+ Solana protocols (Jupiter, Pump.fun, PumpSwap, Raydium, Orca, Meteora, Kamino, marginfi, Drift, Jito, deBridge, Wormhole, etc.).
 - **Anti-Spoof Icons & Spam Shield**: Token icons strictly match by `chain + contract` (never by symbol alone), flag impersonating contracts, fold spoof/dust (`< $1`) & unpriced airdrop spam by default, and keep sound & Telegram alerts noise-free.
-- **Trading Signals & Fast Triage**: Live **Market Cap (MC)** & **Token Age** from DexScreener/GeckoTerminal, **First Buy** (`🚀`) & **Multi-Buy** (`🔥`, 2+ wallets within 24h) filters, multi-select Tx Types, persistent filters, **Classic / Lite** density toggle, and one-click **GMGN / DexScreener** links.
+- **Trading Signals & Fast Triage**: Live Market Cap (MC) and Token Age from DexScreener / GeckoTerminal, First Buy and Multi-Buy (2+ tracked wallets within 24h) filters, multi-select Tx Types, persistent filters, Classic / Lite density toggle, and one-click GMGN / DexScreener links.
 - **Cielo CSV Import & Telegram Alerts**: Drop in your Cielo wallet export CSV (up to 2,000 rows per batch, public addresses only) and set custom Telegram rules by chain, wallet, group, action, token, or USD threshold.
 
 ---
@@ -40,19 +40,19 @@
 
 | Network | Chain Key | Native | Default Public RPC | Confirmation |
 | --- | --- | --- | --- | --- |
-| **Ethereum** | `eth` | ETH | PublicNode → dRPC | 2 blocks |
-| **BSC** | `bsc` | BNB | PublicNode → BNB Chain | 5 blocks |
-| **Base** | `base` | ETH | PublicNode → Base | 4 blocks |
-| **Arbitrum One** | `arb` | ETH | Arbitrum → PublicNode | 10 blocks |
-| **HyperEVM** | `hyper` | HYPE | Hyperliquid → Hypurrscan → Stakely | 4 blocks |
-| **Robinhood Chain** | `robin` | ETH | Robinhood Chain Mainnet RPC | 10 blocks |
-| **Solana** | `sol` | SOL | Solana Mainnet Beta | `confirmed` |
+| Ethereum | `eth` | ETH | PublicNode → dRPC | 2 blocks |
+| BSC | `bsc` | BNB | PublicNode → BNB Chain | 5 blocks |
+| Base | `base` | ETH | PublicNode → Base | 4 blocks |
+| Arbitrum One | `arb` | ETH | Arbitrum → PublicNode | 10 blocks |
+| HyperEVM | `hyper` | HYPE | Hyperliquid → Hypurrscan → Stakely | 4 blocks |
+| Robinhood Chain | `robin` | ETH | Robinhood Chain Mainnet RPC | 10 blocks |
+| Solana | `sol` | SOL | Solana Mainnet Beta | `confirmed` |
 
 ---
 
 ## Quick Start
 
-Requires **[Node.js 24+](https://nodejs.org/)** (uses built-in `node:sqlite`).
+Requires [Node.js 24+](https://nodejs.org/) (uses built-in `node:sqlite`).
 
 ### Run Locally
 
@@ -63,7 +63,7 @@ cp .env.example .env   # Optional: configure RPCs, CHAINS, or Telegram
 npm start
 ```
 
-Open [http://127.0.0.1:4317](http://127.0.0.1:4317). On Windows, you can also double-click `Start-opencielo.cmd` (or `Setup-opencielo.cmd` to store Alchemy/Helius keys in Windows DPAPI).
+Open [http://127.0.0.1:4317](http://127.0.0.1:4317) in your browser (`127.0.0.1` is your own local machine). On Windows, you can also double-click `Start-opencielo.cmd` (or `Setup-opencielo.cmd` to store Alchemy/Helius keys in Windows DPAPI).
 
 ### Run with Docker (VPS / Always-On)
 
@@ -78,9 +78,13 @@ docker compose up -d --build
 
 ## Migrating from Cielo
 
-1. Export your wallet list from Cielo as CSV.
-2. Open **Wallets → Bulk Import** in `opencielo` and upload or paste the CSV (supports `address,label,group` and Cielo's `Wallet,Label,List name,Alerts` header).
-3. Review the live preview (duplicates, invalid rows, chain counts) and import—only public addresses are used.
+1. Export your tracked wallets from Cielo:
+   - Log in to [app.cielo.finance](https://app.cielo.finance) and open **Tracking → Tracked Wallets** (or **My Wallets / Lists**).
+   - Click **Export CSV** to download your public wallet list (available on all plans, including Free). If you use the Cielo Telegram bot, you can also send `/list` to view tracked addresses.
+   - Note: only export your tracked wallets CSV (public addresses). Never upload private keys from Cielo's trading wallet export.
+2. Import into `opencielo`:
+   - Open **Wallets → Bulk Import** and upload or paste the CSV. It natively supports `address,label,group` and Cielo's `Wallet,Label,List name,Alerts` header (the `Alerts` column is ignored, up to 2,000 rows per batch).
+   - Check the import preview (duplicates, unsupported chains, or malformed rows) and confirm.
 
 ---
 
