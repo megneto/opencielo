@@ -164,6 +164,89 @@ export function normalizeWalletChains(address, raw) {
   if (type === 'sol' || picked.length === allowed.length) return []
   return allowed.filter((c) => picked.includes(c))
 }
+export const DEFAULT_WALLET_PREFS = Object.freeze({
+  profileId: '',
+  tg: true,
+  inApp: true,
+  filterFeed: false,
+  kinds: [],
+  minUsd: 0,
+  newTradeOnly: false,
+  tokenFilter: false,
+  tokens: [],
+})
+export function normalizeWalletPrefs(raw) {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_WALLET_PREFS, kinds: [], tokens: [] }
+  const rawKinds = Array.isArray(raw.kinds)
+    ? raw.kinds
+    : typeof raw.kinds === 'string'
+      ? raw.kinds.split(',').map((s) => s.trim())
+      : []
+  const kinds = [...new Set(rawKinds.filter((k) => Object.hasOwn(actions, k)))]
+  const allActionCount = Object.keys(actions).length
+  const cleanKinds = kinds.length >= allActionCount ? [] : kinds
+  const rawTokens = Array.isArray(raw.tokens)
+    ? raw.tokens
+    : typeof raw.tokens === 'string'
+      ? raw.tokens.split(/[\s,，]+/)
+      : []
+  const tokens = [
+    ...new Set(
+      rawTokens
+        .map((t) => String(t || '').trim())
+        .filter((t) => t && t.length <= 64 && !/[\p{C}]/u.test(t))
+        .map((t) => addressOf(t)),
+    ),
+  ].slice(0, 50)
+  const minUsd = Number(raw.minUsd || 0)
+  return {
+    profileId: typeof raw.profileId === 'string' ? raw.profileId.trim().slice(0, 60) : '',
+    tg: raw.tg !== false,
+    inApp: raw.inApp !== false,
+    filterFeed: Boolean(raw.filterFeed),
+    kinds: cleanKinds,
+    minUsd: Number.isFinite(minUsd) && minUsd > 0 ? minUsd : 0,
+    newTradeOnly: Boolean(raw.newTradeOnly),
+    tokenFilter: Boolean(raw.tokenFilter) && tokens.length > 0,
+    tokens,
+  }
+}
+export function matchesWalletPrefs(e, rawPrefs) {
+  const p = normalizeWalletPrefs(rawPrefs)
+  if (p.kinds.length && !p.kinds.includes(e.kind)) return false
+  if (p.newTradeOnly && !e.firstBuy) return false
+  if (p.minUsd > 0) {
+    if (isAllowance(e)) {
+      if (!p.kinds.length || !p.kinds.includes(e.kind)) return false
+    } else if (e.usd == null || Number(e.usd) < p.minUsd) {
+      return false
+    }
+  }
+  if (p.tokenFilter && p.tokens.length) {
+    const ok = (e.legs || []).some((l) =>
+      p.tokens.some(
+        (tok) =>
+          l.id === addressOf(tok) ||
+          (tok.length < 32 && String(l.symbol || '').toUpperCase() === tok.toUpperCase()),
+      ),
+    )
+    if (!ok) return false
+  }
+  return true
+}
+export function hasCustomPrefs(w) {
+  const p = normalizeWalletPrefs(w?.prefs)
+  return Boolean(
+    (w?.chains && w.chains.length) ||
+      !p.tg ||
+      !p.inApp ||
+      p.filterFeed ||
+      p.kinds.length ||
+      p.minUsd > 0 ||
+      p.newTradeOnly ||
+      (p.tokenFilter && p.tokens.length),
+  )
+}
 const GMGN_CHAIN = { eth: 'eth', bsc: 'bsc', base: 'base', arb: 'arb', sol: 'sol' }
 export function tokenChartUrls(chain, tokenId) {
   if (!chain || !tokenId || tokenId === 'native' || !networks[chain]) return null

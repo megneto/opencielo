@@ -19,3 +19,7 @@ Open-opencielo-cloud.cmd
 Show-opencielo-password.cmd
 gce/README.md
 gce/open.cjs
+*.pem
+*.key
+*.cred
+allow.txt

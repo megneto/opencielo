@@ -1683,3 +1683,334 @@ form label.check {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+/* Cielo-style Edit Wallet modal & per-wallet alert controls */
+dialog.wide {
+  width: min(560px, 95vw);
+}
+.modalSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.modalSection:first-of-type {
+  padding-top: 4px;
+  border-top: 0;
+}
+.secHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.secHead strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.secHead small {
+  font-size: 12px;
+}
+.newPill {
+  margin: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--lav);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.twoCol {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.profileBar select {
+  height: 38px;
+}
+.subBtn {
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.linkBtn {
+  color: var(--accent);
+  font-size: 12px;
+  min-height: 24px;
+  padding: 0 4px;
+}
+.switchList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+form label.switchCard {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--hover);
+  cursor: pointer;
+}
+form label.switchCard.compact {
+  padding: 10px 12px;
+}
+.switchCard b {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.switchCard small {
+  font-size: 12px;
+  line-height: 1.45;
+  margin-top: 2px;
+}
+input.toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: #c8cedd;
+  position: relative;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.16s, border-color 0.16s;
+}
+[data-theme='dark'] input.toggle {
+  background: #2f3447;
+}
+input.toggle::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: white;
+  transition: transform 0.16s;
+}
+input.toggle:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+input.toggle:checked::after {
+  transform: translateX(18px);
+}
+.filterBox {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--hover);
+  overflow: hidden;
+}
+.filterBox summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 6px;
+  list-style: none;
+}
+.filterBox summary::-webkit-details-marker {
+  display: none;
+}
+.filterBox summary b {
+  display: block;
+  font-size: 13px;
+  color: var(--ink);
+}
+.filterBox summary small {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.sumCount {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.chipPreview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 0 12px 10px;
+}
+.miniChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--ink);
+}
+.miniChip.muted {
+  color: var(--muted);
+}
+.filterBody {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.filterRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--hover);
+}
+.filterRow b {
+  display: block;
+  font-size: 13px;
+  color: var(--ink);
+}
+.filterRow small {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.usdInput {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  padding: 0 10px;
+  width: 132px;
+  flex: none;
+}
+.usdInput span {
+  color: var(--muted);
+  font-weight: 600;
+}
+.usdInput input {
+  border: 0;
+  background: transparent;
+  padding: 8px 0;
+  width: 100%;
+  text-align: right;
+}
+.tokenFilterWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.monitorCol {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.mTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.mTag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--lav);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+}
+.mTag.prof {
+  background: #e2f8f0;
+  color: #088562;
+}
+[data-theme='dark'] .mTag.prof {
+  background: #11302a;
+  color: #55edb3;
+}
+.mTag.muted {
+  background: var(--line);
+  color: var(--muted);
+}
+/* In-app trade notification toast (bottom-right) */
+#tradeToast {
+  position: fixed;
+  right: 20px;
+  bottom: 22px;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(360px, calc(100vw - 28px));
+  pointer-events: none;
+}
+.tToast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 13px;
+  padding: 10px 8px 10px 12px;
+  box-shadow: 0 10px 30px #0004;
+}
+.tToastBody {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+}
+.tToastBody:hover {
+  background: transparent;
+  color: inherit;
+}
+.tToastBody .coin {
+  width: 17px;
+  height: 17px;
+}
+.tToastBody strong {
+  font-size: 13px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+.tToastMain {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-word;
+}
+.tToastClose {
+  width: 24px;
+  min-height: 24px;
+  flex: none;
+}
+@media (max-width: 560px) {
+  .twoCol {
+    grid-template-columns: 1fr;
+  }
+}

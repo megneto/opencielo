@@ -744,3 +744,72 @@ test('New Trades, Multi Buys, MC/Age filters, multi-kind and spam suppression wo
   assert.equal(swapEv.tokenMeta?.created, swapEv.time - 7200)
   db.close()
 })
+test('per-wallet custom monitoring prefs, alert profiles, feed filtering and alert gating', () => {
+  const db = open(':memory:', () => {}, true)
+  db.update('add', { rows: [{ address: a, label: 'whale' }, { address: b, label: 'noisy' }] })
+  db.update('rule', { name: 'All TG' })
+
+  // Create reusable alert profile and bulk-apply to wallet a
+  db.update('profile', {
+    name: 'Smart Whale',
+    chains: ['eth', 'base'],
+    tg: true,
+    inApp: true,
+    filterFeed: true,
+    kinds: ['buy'],
+    minUsd: 500,
+    newTradeOnly: true,
+    tokenFilter: true,
+    tokens: ['ALPHA'],
+  })
+  const prof = db.config().profiles[0]
+  assert.equal(prof.name, 'Smart Whale')
+  db.update('applyProfile', { addresses: [a], profileId: prof.id })
+  const wa = db.config().wallets.find((w) => w.address === a)
+  assert.deepEqual(wa.chains, ['eth', 'base'])
+  assert.equal(wa.prefs.minUsd, 500)
+  assert.equal(wa.prefs.newTradeOnly, true)
+  assert.equal(wa.prefs.filterFeed, true)
+
+  // Mute wallet b completely for in-app & TG
+  db.update('edit', {
+    rows: [{ address: b, label: 'noisy', group: '', prefs: { tg: false, inApp: false } }],
+  })
+
+  const t0 = Math.floor(Date.now() / 1000) + 10
+  const alpha = '0x8888888888888888888888888888888888888888'
+  const beta = '0x7777777777777777777777777777777777777777'
+  const events = [
+    // Matches wallet a profile: first buy of ALPHA >= $500
+    { chain: 'eth', hash: 'm1', address: a, kind: 'buy', legs: [{ id: usd, symbol: 'USDC', amount: '-800', quote: true }, { id: alpha, symbol: 'ALPHA', amount: '100', quote: false }], time: t0, height: 1, usd: 800 },
+    // Repeat buy of ALPHA -> fails newTradeOnly
+    { chain: 'eth', hash: 'm2', address: a, kind: 'buy', legs: [{ id: usd, symbol: 'USDC', amount: '-900', quote: true }, { id: alpha, symbol: 'ALPHA', amount: '110', quote: false }], time: t0 + 10, height: 2, usd: 900 },
+    // Buy of BETA -> fails tokenFilter
+    { chain: 'eth', hash: 'm3', address: a, kind: 'buy', legs: [{ id: usd, symbol: 'USDC', amount: '-900', quote: true }, { id: beta, symbol: 'BETA', amount: '110', quote: false }], time: t0 + 20, height: 3, usd: 900 },
+    // Small buy of ALPHA < $500 -> fails minUsd (and also repeat)
+    { chain: 'eth', hash: 'm4', address: a, kind: 'buy', legs: [{ id: usd, symbol: 'USDC', amount: '-100', quote: true }, { id: alpha, symbol: 'ALPHA', amount: '10', quote: false }], time: t0 + 30, height: 4, usd: 100 },
+    // Wallet b event -> visible in feed (filterFeed=false), but walletAlert=false and no TG job
+    { chain: 'eth', hash: 'm5', address: b, kind: 'buy', legs: [{ id: usd, symbol: 'USDC', amount: '-1000', quote: true }, { id: alpha, symbol: 'ALPHA', amount: '100', quote: false }], time: t0 + 40, height: 5, usd: 1000 },
+  ]
+  db.commit(null, null, events)
+
+  // Only m1 should schedule a Telegram job!
+  assert.equal(db.pending(), 1)
+  const j = db.job()
+  assert.equal(j.event.hash, 'm1')
+  assert.equal(j.send, true)
+
+  // Feed filters out m2/m3/m4 for wallet a (filterFeed=true), keeps m1 (walletAlert=true) and m5 (walletAlert=false)
+  const feedItems = db.feed().items
+  assert.deepEqual(feedItems.map((x) => x.hash), ['m5', 'm1'])
+  assert.equal(feedItems.find((x) => x.hash === 'm1').walletAlert, true)
+  assert.equal(feedItems.find((x) => x.hash === 'm5').walletAlert, false)
+
+  // Removing profile clears profileId without erasing wallet prefs
+  db.update('removeProfile', { id: prof.id })
+  assert.equal(db.config().profiles.length, 0)
+  const waAfter = db.config().wallets.find((w) => w.address === a)
+  assert.equal(waAfter.prefs.profileId, '')
+  assert.equal(waAfter.prefs.minUsd, 500)
+  db.close()
+})

@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to `opencielo` are documented in this file.
+
+## 2026-12-30 — Per-Wallet Custom Monitoring & Alert Profiles
+
+### Added
+- **Cielo-style Edit Wallet modal** (`web/app.js`, `web/style.css`):
+  - **Alert Profiles**: save reusable monitoring configurations (chains, alert channels, transaction types, minimum USD, first-buy-only, token filter) and apply them to individual wallets or in bulk from Wallet Management.
+  - **Alert Channels**: per-wallet toggles for **In-App Trade Notifications** (clickable bottom-right trade toast + chime across all tabs), **Telegram Alerts**, and optional **Sync to Feed Filter**.
+  - **Alert Filtering** (with one-click Reset to default):
+    - Collapsible **Transaction Type Filters** with chip previews and quick presets (All / Swap / DeFi / Transfer / Auth).
+    - Collapsible **Chain Selection** for EVM wallets (default all enabled chains, or custom subset).
+    - **Min. USD** per-wallet valuation threshold with quick presets.
+    - **New Trade Alerts** toggle (trigger only on a wallet's first buy of a token).
+    - **Token Filter** toggle + contract/mint/symbol allowlist.
+- **Database & API** (`src/db.js`, `web/shared.js`):
+  - Additive SQLite migration adding `wallets.prefs` and a `profiles` table (`profile`, `removeProfile`, `applyProfile` update ops).
+  - Enforced per-wallet preferences across Telegram scheduling, SQLite feed filtering (pagination-exact when `filterFeed` is enabled), and `walletAlert` flags for in-app toasts/audio.
+- **Wallet Management overview**: shows per-wallet chains, bound profile badge, and active filter chips at a glance, plus bulk **Apply Profile**.
+
+### Security & Hygiene
+- Removed hardcoded Firebase project origin in `gce/login.js` in favor of a generic `*.firebaseapp.com` origin check.
+- Expanded `.gitignore` with `*.pem`, `*.key`, `*.cred`, and `allow.txt`.
+- Added unit tests covering per-wallet preferences, reusable profiles, feed filtering, and Telegram/in-app alert gating (`44/44` tests passing).
+
+---
+
+## 2026-12-29 — Multi-Chain Expansion, Signals, Spam Shield & Deep Solana Parsing
+
+- Added **HyperEVM** (ChainID `999`) and **Robinhood Chain** (ChainID `4663`) on free public RPCs, plus per-wallet custom chain selection.
+- Added deep Solana protocol & behavior parsing (30+ DEX/launchpad/lending/staking/bridge programs and verified SPL symbol registry).
+- Added Market Cap (`MC`), Token Age, First Buy (`New Trades`), Multi-Buy (`2+` tracked wallets in 24h), default-ON spam/spoof/dust filter, multi-select Tx Types, persistent filters, Classic / Lite density toggle, and GMGN / DexScreener quick links.
+- Added bilingual English (`README.md`) and Simplified Chinese (`README.zh-CN.md`) documentation.
+
+## 2026-12-28 — EVM Behavior Classification & Anti-Spoof Token Icons
+
+- Added full EVM receipt/log behavior classification (`src/classify.js`) for DEX swaps, router settlements, lending/borrowing, staking, LP actions, dividends/claims, bridges, and protocol/CEX labels.
+- Replaced symbol-only token icon matching with strict `chain + contract` verification (`VERIFIED_TOKENS`) and spoofed-symbol warning badges.
+- Enabled default-ON dual-tone audio notification chime.

@@ -8,6 +8,8 @@ import {
   transferActions,
   isAllowance,
   normalizeWalletChains,
+  normalizeWalletPrefs,
+  matchesWalletPrefs,
   primaryTokenId,
   isSpamEvent,
   isSpoofToken,
@@ -34,9 +36,10 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
   sql.exec(`PRAGMA journal_mode=WAL;
     PRAGMA foreign_keys=ON;
     PRAGMA busy_timeout=3000;
-    CREATE TABLE IF NOT EXISTS wallets(address TEXT PRIMARY KEY,label TEXT,grp TEXT,paused INTEGER,since INTEGER,chains TEXT DEFAULT '');
+    CREATE TABLE IF NOT EXISTS wallets(address TEXT PRIMARY KEY,label TEXT,grp TEXT,paused INTEGER,since INTEGER,chains TEXT DEFAULT '',prefs TEXT DEFAULT '{}');
     CREATE TABLE IF NOT EXISTS cursors(key TEXT PRIMARY KEY,value TEXT);
     CREATE TABLE IF NOT EXISTS rules(id TEXT PRIMARY KEY,config TEXT);
+    CREATE TABLE IF NOT EXISTS profiles(id TEXT PRIMARY KEY,config TEXT);
     CREATE TABLE IF NOT EXISTS events(
       id INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT REFERENCES wallets ON DELETE CASCADE,
       chain TEXT,hash TEXT,height INTEGER,time INTEGER,kind TEXT,usd REAL,detail TEXT,
@@ -54,6 +57,7 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
   // Safe additive migrations for existing databases
   const walletCols = new Set(sql.prepare('PRAGMA table_info(wallets)').all().map((c) => c.name))
   if (!walletCols.has('chains')) sql.exec("ALTER TABLE wallets ADD COLUMN chains TEXT DEFAULT ''")
+  if (!walletCols.has('prefs')) sql.exec("ALTER TABLE wallets ADD COLUMN prefs TEXT DEFAULT '{}'")
   const eventCols = new Set(sql.prepare('PRAGMA table_info(events)').all().map((c) => c.name))
   let needBackfill = false
   if (!eventCols.has('token_id')) {
@@ -128,16 +132,33 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
     }
   }
   const now = () => Math.floor(Date.now() / 1000)
-  let wallets, rules
+  let wallets, rules, profiles
+  function parsePrefs(raw) {
+    try {
+      return normalizeWalletPrefs(typeof raw === 'string' ? JSON.parse(raw || '{}') : raw)
+    } catch {
+      return normalizeWalletPrefs(null)
+    }
+  }
   function refresh() {
     wallets = new Map(
       q(
-        'SELECT address,label,grp AS "group",paused,since,COALESCE(chains,\'\') AS chains FROM wallets ORDER BY rowid DESC',
+        'SELECT address,label,grp AS "group",paused,since,COALESCE(chains,\'\') AS chains,COALESCE(prefs,\'{}\') AS prefs FROM wallets ORDER BY rowid DESC',
       )
         .all()
-        .map((w) => [w.address, { ...w, chains: w.chains ? w.chains.split(',').filter(Boolean) : [] }]),
+        .map((w) => [
+          w.address,
+          {
+            ...w,
+            chains: w.chains ? w.chains.split(',').filter(Boolean) : [],
+            prefs: parsePrefs(w.prefs),
+          },
+        ]),
     )
     rules = q('SELECT config FROM rules ORDER BY rowid DESC')
+      .all()
+      .map((x) => JSON.parse(x.config))
+    profiles = q('SELECT config FROM profiles ORDER BY rowid DESC')
       .all()
       .map((x) => JSON.parse(x.config))
   }
@@ -158,24 +179,30 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
           const hasChains = row.chains !== undefined
           const chains = hasChains ? normalizeWalletChains(a, row.chains) : []
           check(chains !== null, '无效的监控网络')
+          const hasPrefs = row.prefs !== undefined
+          const prefs = hasPrefs ? normalizeWalletPrefs(row.prefs) : normalizeWalletPrefs(null)
           if (op === 'edit') {
             check(wallets.has(a), '钱包已不存在')
-            const nextChains = hasChains
-              ? chains.join(',')
-              : (wallets.get(a).chains || []).join(',')
-            count += q('UPDATE wallets SET label=?,grp=?,chains=? WHERE address=?').run(
+            const cur = wallets.get(a)
+            const nextChains = hasChains ? chains.join(',') : (cur.chains || []).join(',')
+            const nextPrefs = JSON.stringify(hasPrefs ? prefs : cur.prefs || {})
+            count += q('UPDATE wallets SET label=?,grp=?,chains=?,prefs=? WHERE address=?').run(
               label,
               g,
               nextChains,
+              nextPrefs,
               a,
             ).changes
           } else
             count += q(
-              'INSERT OR IGNORE INTO wallets(address,label,grp,paused,since,chains) VALUES(?,?,?,0,?,?)',
-            ).run(a, label, g, now(), chains.join(',')).changes
+              'INSERT OR IGNORE INTO wallets(address,label,grp,paused,since,chains,prefs) VALUES(?,?,?,0,?,?,?)',
+            ).run(a, label, g, now(), chains.join(','), JSON.stringify(prefs)).changes
         }
-      } else if (['delete', 'pause', 'resume', 'group', 'chains'].includes(op)) {
+      } else if (['delete', 'pause', 'resume', 'group', 'chains', 'applyProfile'].includes(op)) {
         check(Array.isArray(b.addresses) && b.addresses.length)
+        const targetProfile =
+          op === 'applyProfile' ? profiles.find((p) => p.id === str(b.profileId)) : null
+        if (op === 'applyProfile') check(targetProfile, '监控模板不存在')
         for (const a of b.addresses) {
           if (!wallets.has(a)) continue
           if (op === 'delete') q('DELETE FROM wallets WHERE address=?').run(a)
@@ -185,12 +212,47 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
             const chains = normalizeWalletChains(a, b.chains)
             check(chains !== null, '无效的监控网络')
             q('UPDATE wallets SET chains=? WHERE address=?').run(chains.join(','), a)
+          } else if (op === 'applyProfile') {
+            const chains =
+              chainType(a) === 'evm' ? normalizeWalletChains(a, targetProfile.chains) || [] : []
+            const prefs = normalizeWalletPrefs({ ...targetProfile, profileId: targetProfile.id })
+            q('UPDATE wallets SET chains=?,prefs=? WHERE address=?').run(
+              chains.join(','),
+              JSON.stringify(prefs),
+              a,
+            )
           } else if (op === 'pause') q('UPDATE wallets SET paused=1 WHERE address=?').run(a)
           else q('UPDATE wallets SET paused=0,since=? WHERE address=? AND paused=1').run(now(), a)
           if (op === 'delete' || op === 'pause')
             q('DELETE FROM cursors WHERE key=?').run('sol:' + a)
           count++
         }
+      } else if (op === 'profile') {
+        const name = str(b.name, 40)
+        check(name, '请填写模板名称')
+        const rawChains = Array.isArray(b.chains)
+          ? b.chains
+          : typeof b.chains === 'string'
+            ? b.chains.split(',').map((s) => s.trim()).filter(Boolean)
+            : []
+        const chains = normalizeWalletChains('0x' + '11'.repeat(20), rawChains)
+        check(chains !== null, '无效的监控网络')
+        const id = str(b.id) || randomUUID()
+        const prefs = normalizeWalletPrefs({ ...b, profileId: '' })
+        const p = { id, name, chains, ...prefs }
+        delete p.profileId
+        q('INSERT OR REPLACE INTO profiles VALUES(?,?)').run(p.id, JSON.stringify(p))
+        count = 1
+      } else if (op === 'removeProfile') {
+        const id = str(b.id)
+        q('DELETE FROM profiles WHERE id=?').run(id)
+        for (const w of wallets.values()) {
+          if (w.prefs?.profileId === id) {
+            const next = { ...w.prefs, profileId: '' }
+            q('UPDATE wallets SET prefs=? WHERE address=?').run(JSON.stringify(next), w.address)
+          }
+        }
+        count = 1
       } else if (op === 'rule') {
         const r = {
           id: str(b.id) || randomUUID(),
@@ -228,9 +290,11 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
       !tg ||
       !w ||
       w.paused ||
+      w.prefs?.tg === false ||
       e.historical ||
       isAllowance(e) ||
       e.legs?.some((l) => isSpoofToken(e.chain, l.id, l.symbol)) ||
+      !matchesWalletPrefs(e, w.prefs) ||
       !rules.some((r) => r.enabled && matches({ ...e, group: w.group }, r))
     )
       return false
@@ -244,10 +308,10 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
   }
   function priceJobs() {
     return q(
-      'SELECT p.*,e.detail FROM price_jobs p JOIN events e ON e.id=p.id WHERE due<=? ORDER BY due,p.id LIMIT 15',
+      'SELECT p.*,e.detail,e.first_buy FROM price_jobs p JOIN events e ON e.id=p.id WHERE due<=? ORDER BY due,p.id LIMIT 15',
     )
       .all(now())
-      .map((row) => ({ ...row, event: JSON.parse(row.detail) }))
+      .map((row) => ({ ...row, event: { ...JSON.parse(row.detail), firstBuy: !!row.first_buy } }))
   }
   function completePrices(jobs) {
     let changed = 0
@@ -388,7 +452,7 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
           continue
         }
         changed++
-        schedulePrice(result.lastInsertRowid, e, true)
+        schedulePrice(result.lastInsertRowid, { ...e, firstBuy: !!firstBuy }, true)
       }
       if (key) q('INSERT OR REPLACE INTO cursors VALUES(?,?)').run(key, JSON.stringify(cursor))
     })
@@ -463,9 +527,46 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
       check(Number.isInteger(time) && Number.isInteger(id))
       add('(e.time,e.id)<(?,?)', time, id)
     }
+    // Enforce per-wallet Feed filtering for wallets with filterFeed enabled
+    for (const w of wallets.values()) {
+      const p = w.prefs
+      if (!p?.filterFeed) continue
+      const pass = []
+      const wp = []
+      if (p.kinds?.length) {
+        pass.push('e.kind IN (' + p.kinds.map(() => '?').join(',') + ')')
+        wp.push(...p.kinds)
+      }
+      if (p.newTradeOnly) pass.push('e.first_buy=1')
+      if (p.minUsd > 0) {
+        const allowAuth = p.kinds?.some((k) => k === 'approve' || k === 'revoke')
+        pass.push(allowAuth ? "(e.usd>=? OR e.kind IN ('approve','revoke'))" : 'e.usd>=?')
+        wp.push(p.minUsd)
+      }
+      if (p.tokenFilter && p.tokens?.length) {
+        const symTokens = p.tokens.filter((t) => t.length < 32).map((t) => t.toUpperCase())
+        const idTokens = p.tokens.map((t) => addressOf(t))
+        const sub = []
+        if (idTokens.length) {
+          sub.push('json_extract(l.value,\'$.id\') IN (' + idTokens.map(() => '?').join(',') + ')')
+          wp.push(...idTokens)
+        }
+        if (symTokens.length) {
+          sub.push(
+            'UPPER(json_extract(l.value,\'$.symbol\')) IN (' +
+              symTokens.map(() => '?').join(',') +
+              ')',
+          )
+          wp.push(...symTokens)
+        }
+        if (sub.length)
+          pass.push("EXISTS (SELECT 1 FROM json_each(e.detail,'$.legs') l WHERE " + sub.join(' OR ') + ')')
+      }
+      if (pass.length) add('(e.address!=? OR (' + pass.join(' AND ') + '))', w.address, ...wp)
+    }
     const lim = Math.max(1, Math.min(60, Number(f.limit) || 60))
     const rows =
-      q(`SELECT e.id,e.chain,e.time,e.kind,e.detail,e.token_id,e.mc,e.token_created,e.spam,e.first_buy,w.label,w.grp AS grp,EXISTS(SELECT 1 FROM price_jobs p WHERE p.id=e.id) AS pricing FROM events e JOIN wallets w ON e.address=w.address
+      q(`SELECT e.id,e.address,e.chain,e.time,e.kind,e.detail,e.token_id,e.mc,e.token_created,e.spam,e.first_buy,w.label,w.grp AS grp,EXISTS(SELECT 1 FROM price_jobs p WHERE p.id=e.id) AS pricing FROM events e JOIN wallets w ON e.address=w.address
       ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY e.time DESC,e.id DESC LIMIT ?`).all(
         ...params,
         lim + 1,
@@ -484,7 +585,8 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
         }
         multiBuys = multiCache.get(mk)
       }
-      return {
+      const w = wallets.get(r.address)
+      const item = {
         ...d,
         id: r.id,
         label: r.label,
@@ -496,6 +598,8 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
         tokenCreated: r.token_created ?? d.tokenMeta?.created ?? d.pricePool?.created ?? null,
         pricePending: pricing && !!r.pricing,
       }
+      item.walletAlert = Boolean(w && w.prefs?.inApp !== false && matchesWalletPrefs(item, w.prefs))
+      return item
     })
     return { items, more: rows.length > lim }
   }
@@ -565,7 +669,7 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
           .map((w) => w.address),
       ),
     since: (a) => wallets.get(a)?.since,
-    config: () => ({ wallets: [...wallets.values()], rules }),
+    config: () => ({ wallets: [...wallets.values()], rules, profiles }),
     cursor: (key) =>
       JSON.parse(q('SELECT value FROM cursors WHERE key=?').get(key)?.value || 'null'),
     rewind: (chain, n) => {
@@ -587,15 +691,19 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
     pending: () => q('SELECT COUNT(*) AS n FROM jobs').get().n,
     job: () => {
       const j = q(
-        'SELECT jobs.*,events.detail FROM jobs JOIN events ON jobs.id=events.id WHERE due<=? ORDER BY jobs.id LIMIT 1',
+        'SELECT jobs.*,events.detail,events.first_buy FROM jobs JOIN events ON jobs.id=events.id WHERE due<=? ORDER BY jobs.id LIMIT 1',
       ).get(now())
       if (j) {
-        const event = JSON.parse(j.detail),
+        const event = { ...JSON.parse(j.detail), firstBuy: !!j.first_buy },
           w = wallets.get(event.address)
         return {
           ...j,
           event: { ...w, ...event },
-          send: !w.paused && rules.some((r) => r.enabled && matches({ ...w, ...event }, r)),
+          send:
+            !w.paused &&
+            w.prefs?.tg !== false &&
+            matchesWalletPrefs(event, w.prefs) &&
+            rules.some((r) => r.enabled && matches({ ...w, ...event }, r)),
         }
       }
     },

@@ -28,7 +28,7 @@ Cielo Finance 即将关闭（shut down），因此我开发并开源了这版自
 ## 核心特性
 
 - **开箱支持 7 条链**：Ethereum、BSC、Base、Arbitrum One、HyperEVM、Robinhood Chain 与 Solana；支持免费公共 RPC，也可接入 Alchemy / Helius 实时流加速。
-- **单地址自定义监控链**：EVM 地址默认监控全部已启用网络，也支持单个或批量指定只监控特定链，过滤噪音并节省节点开销。
+- **单地址精细化监控与模板复用**：支持为每个钱包单独定制监控链、交易类型、最低金额门槛、仅首次建仓提醒、指定代币过滤、应用内交易弹窗/响铃、Telegram 开关及可选 Feed 同步过滤，并支持保存为监控模板批量套用。
 - **EVM & Solana 深度交易解析**：完整解析 DEX 交易与路由结算、借贷、还款、存取、质押、加撤池、分红领奖、跨链、包装解包与 ERC-20 授权撤销；Solana 内置 30+ 主流协议识别（Jupiter、Pump.fun、PumpSwap、Raydium、Orca、Meteora、Kamino、marginfi、Drift、Jito、deBridge、Wormhole 等）。
 - **防仿冒代币图标 + 垃圾/粉尘自动屏蔽**：严格按「链 + 合约地址」匹配官方图标（绝不按代币名套用），自动标出疑似仿冒合约，默认折叠仿冒币、`< $1` 粉尘转账与无流动性的垃圾空投；响铃与 Telegram 推送均自动过滤噪音。
 - **交易信号与高效盯盘**：自动采集并展示代币市值（MC）与币龄（Token Age），支持首次买入与多钱包共振（24h 内 ≥ 2 个关注钱包买入）一键筛选、多选交易类型、筛选自动持久化、Classic / Lite 视图切换以及 GMGN / DexScreener 一键直达。

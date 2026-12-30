@@ -20,7 +20,10 @@ document.querySelector('form').onsubmit = async (event) => {
   if (!code && link.value.trim()) {
     try {
       const url = new URL(link.value.trim())
-      if (!['https://opencielo.firebaseapp.com', location.origin].includes(url.origin)
+      const validOrigin =
+        url.origin === location.origin ||
+        (url.protocol === 'https:' && /^[a-z0-9-]+\.firebaseapp\.com$/i.test(url.hostname))
+      if (!validOrigin
         || url.searchParams.get('mode') !== 'signIn'
         || !url.searchParams.get('oobCode')) throw Error()
       verification = url.searchParams.get('oobCode')

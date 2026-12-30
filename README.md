@@ -28,7 +28,7 @@ Cielo Finance is shutting down soon. `opencielo` is an open-source, self-hosted 
 ## Features
 
 - **7 Chains Out of the Box**: Ethereum, BSC, Base, Arbitrum One, HyperEVM, Robinhood Chain, and Solana. Works with free public RPCs or hybrid Alchemy / Helius real-time streams.
-- **Per-Wallet Custom Chains**: Track all enabled chains by default, or assign specific networks to individual or bulk-selected EVM wallets.
+- **Per-Wallet Custom Monitoring & Alert Profiles**: Configure chains, transaction types, minimum USD threshold, first-buy-only mode, token allowlists, in-app toast/sound alerts, Telegram toggle, and optional Feed filtering per wallet—or save reusable Alert Profiles to apply in bulk.
 - **Deep EVM & Solana Parsing**: Decodes DEX swaps & settlement routers, lending/borrowing, staking, LP add/remove, claims, bridges, wraps, and ERC-20 approvals—plus 30+ Solana protocols (Jupiter, Pump.fun, PumpSwap, Raydium, Orca, Meteora, Kamino, marginfi, Drift, Jito, deBridge, Wormhole, etc.).
 - **Anti-Spoof Icons & Spam Shield**: Token icons strictly match by `chain + contract` (never by symbol alone), flag impersonating contracts, fold spoof/dust (`< $1`) & unpriced airdrop spam by default, and keep sound & Telegram alerts noise-free.
 - **Trading Signals & Fast Triage**: Live Market Cap (MC) and Token Age from DexScreener / GeckoTerminal, First Buy and Multi-Buy (2+ tracked wallets within 24h) filters, multi-select Tx Types, persistent filters, Classic / Lite density toggle, and one-click GMGN / DexScreener links.

@@ -10,6 +10,9 @@ import {
   isAllowance,
   primaryTokenLeg,
   tokenChartUrls,
+  DEFAULT_WALLET_PREFS,
+  normalizeWalletPrefs,
+  hasCustomPrefs,
 } from './shared.js'
 import { icon, esc, avatar, tokenIcon, isSpoofToken, chainLogo, colors } from './art.js'
 import { sample, demo } from './demo.js'
@@ -81,6 +84,7 @@ const hasActiveFilter = (f) =>
   )
 let wallets = [],
   rules = [],
+  profiles = [],
   stats = [],
   status = {},
   tg = {},
@@ -90,6 +94,8 @@ let wallets = [],
   online = false,
   paused = false,
   preview = false
+let lastAlertId = 0,
+  tradeToastMap = new Map()
 let filters = loadSavedFilters(),
   rows = [],
   more = false,
@@ -190,6 +196,27 @@ function toast(s) {
   t.hidden = false
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => (t.hidden = true), 3200)
+}
+function showTradeToast(e) {
+  const host = $('#tradeToast')
+  if (!host || !e) return
+  tradeToastMap.set(String(e.id), e)
+  if (tradeToastMap.size > 30) tradeToastMap.delete(tradeToastMap.keys().next().value)
+  const card = document.createElement('div')
+  card.className = 'tToast'
+  const legsText = (e.legs || [])
+    .slice(0, 2)
+    .map((l) => `${String(l.amount).replace(/^-/, '')} ${l.symbol}`)
+    .join(' → ')
+  card.innerHTML = `<button type="button" class="tToastBody" data-act="openToast" data-v="${esc(String(e.id))}">
+    <div class="line">${chainLogo(e.chain)}<strong>${esc(e.label || short(e.address))}</strong><span class="badge ${e.kind}">${esc(actions[e.kind] || e.kind)}</span>${e.firstBuy ? '<em class="signalTag firstBuy">首买</em>' : ''}</div>
+    <div class="tToastMain">${esc(legsText)}</div>
+    <small>${e.usd != null ? '约 ' + usd(e.usd) : '暂无估值'}${e.protocol ? ' · ' + esc(e.protocol) : ''}${e.mc ? ' · MC ' + compactUsd(e.mc) : ''}</small>
+  </button><button type="button" class="bare square tToastClose" aria-label="关闭提醒">${icon('close', 14)}</button>`
+  card.querySelector('.tToastClose').onclick = () => card.remove()
+  host.prepend(card)
+  while (host.children.length > 3) host.lastElementChild.remove()
+  setTimeout(() => card.remove(), 7500)
 }
 let emailLogin = false
 async function api(url, data) {
@@ -439,13 +466,28 @@ function feed() {
 function bulk() {
   if (!$('#bulk')) return
   $('#bulk').innerHTML = selected.size
-    ? `<div class="line">已选 ${selected.size} 项 ${btn('move', 'folder', '分组')}${btn('setChains', 'network', '定制网络')}${btn('pauseMany', '', '暂停')}${btn('resumeMany', '', '恢复')}${btn('deleteMany', 'trash', '删除', 'danger')}</div>`
+    ? `<div class="line">已选 ${selected.size} 项 ${btn('move', 'folder', '分组')}${btn('setChains', 'network', '定制网络')}${profiles.length ? btn('bulkProfile', 'bell', '套用模板') : ''}${btn('pauseMany', '', '暂停')}${btn('resumeMany', '', '恢复')}${btn('deleteMany', 'trash', '删除', 'danger')}</div>`
     : ''
 }
-function formatWalletChains(w) {
-  if (chainType(w.address) === 'sol') return '<span class="chainSummary">Solana</span>'
-  if (!w.chains?.length) return '<span class="chainSummary">全部 EVM</span>'
-  return `<span class="chainSummary custom">${esc(w.chains.map((c) => networks[c]?.[0] || c).join(' · '))}</span>`
+function formatWalletMonitor(w) {
+  const p = normalizeWalletPrefs(w.prefs)
+  const chainText =
+    chainType(w.address) === 'sol'
+      ? 'Solana'
+      : !w.chains?.length
+        ? '全部 EVM'
+        : w.chains.map((c) => networks[c]?.[0] || c).join(' · ')
+  const prof = p.profileId ? profiles.find((x) => x.id === p.profileId) : null
+  const tags = []
+  if (prof) tags.push(`<span class="mTag prof">${esc(prof.name)}</span>`)
+  if (p.kinds.length) tags.push(`<span class="mTag">${p.kinds.length} 类行为</span>`)
+  if (p.minUsd > 0) tags.push(`<span class="mTag">≥ ${compactUsd(p.minUsd)}</span>`)
+  if (p.newTradeOnly) tags.push('<span class="mTag">仅首买</span>')
+  if (p.tokenFilter && p.tokens.length) tags.push(`<span class="mTag">限 ${p.tokens.length} 币</span>`)
+  if (p.filterFeed) tags.push('<span class="mTag">过滤Feed</span>')
+  if (!p.inApp) tags.push('<span class="mTag muted">关弹窗</span>')
+  if (!p.tg) tags.push('<span class="mTag muted">关TG</span>')
+  return `<div class="monitorCol"><span class="chainSummary ${w.chains?.length ? 'custom' : ''}">${esc(chainText)}</span>${tags.length ? `<div class="mTags">${tags.join('')}</div>` : ''}</div>`
 }
 function walletView() {
   const filtered = wallets.filter(
@@ -455,7 +497,7 @@ function walletView() {
   )
   const counts = new Map(stats.map((s) => [s.address, s]))
   $('#view').innerHTML = filtered.length
-    ? `<div class="sheet"><div class="wrow head"><input type="checkbox" id="all" aria-label="全选" ${filtered.every((w) => selected.has(w.address)) ? 'checked' : ''}><span>名称 / 分组</span><span>地址</span><span>监控网络</span><span>24h</span><span>状态</span><span></span></div>` +
+    ? `<div class="sheet"><div class="wrow head"><input type="checkbox" id="all" aria-label="全选" ${filtered.every((w) => selected.has(w.address)) ? 'checked' : ''}><span>名称 / 分组</span><span>地址</span><span>定制监控</span><span>24h</span><span>状态</span><span></span></div>` +
       filtered
         .map(
           (
@@ -463,9 +505,9 @@ function walletView() {
           ) => `<div class="wrow"><input type="checkbox" name="pick" aria-label="选择钱包" value="${w.address}" ${selected.has(w.address) ? 'checked' : ''}>
     <button class="bare" data-act="history" data-v="${w.address}">${identity(w)}</button>
     <div class="line">${chainType(w.address) === 'sol' ? 'SOL' : 'EVM'} ${addr(w.address)}${small('copy', 'copy', '复制地址', w.address)}</div>
-    ${formatWalletChains(w)}
+    ${formatWalletMonitor(w)}
     <span>${counts.get(w.address)?.n || 0}</span><span class="badge ${w.paused ? '' : 'buy'}">${w.paused ? '已暂停' : '启用'}</span>
-    <div class="line">${small('edit', 'edit', '编辑钱包', w.address)}${small('toggle', w.paused ? 'play' : 'pause', w.paused ? '恢复' : '暂停', w.address)}${small('delete', 'trash', '删除', w.address)}</div></div>`,
+    <div class="line">${small('edit', 'edit', '定制监控 / 编辑钱包', w.address)}${small('toggle', w.paused ? 'play' : 'pause', w.paused ? '恢复' : '暂停', w.address)}${small('delete', 'trash', '删除', w.address)}</div></div>`,
         )
         .join('') +
       '</div>'
@@ -535,6 +577,7 @@ async function loadRows(append = false) {
     rows = [...rows, ...result.items.filter((r) => !present.has(r.id))]
   } else {
     rows = result.items
+    if (!lastAlertId && rows[0]?.id) lastAlertId = rows[0].id
     feedTag = result.feedTag || ''
     waiting = false
     if (stale) {
@@ -562,6 +605,7 @@ async function config(preserve = false) {
   if (v !== revision) return
   wallets = d.wallets
   rules = d.rules
+  profiles = d.profiles || []
   if (!loaded) preview = !wallets.length && !localStorage.getItem('hideDemo')
   if (wallets.length && preview) {
     preview = false
@@ -585,8 +629,9 @@ async function current() {
   if (dialog.open && $('#healthPanel')) $('#healthPanel').innerHTML = healthPanel()
   if (page() === 'bell') top()
 }
-function modal(title, content, submit, go = '保存') {
+function modal(title, content, submit, go = '保存', wide = false) {
   delete dialog.dataset.pending
+  dialog.classList.toggle('wide', !!wide)
   dialog.innerHTML = `<form><div class="line"><h2 class="grow">${esc(title)}</h2>${small('close', 'close', '关闭')}</div>${content}
     <p id="error"></p>${submit ? `<div class="end">${btn('close', '', '取消')}<button type="submit" class="primary">${go}</button></div>` : ''}</form>`
   if (!dialog.open) dialog.showModal()
@@ -663,32 +708,306 @@ function readPickedChains(form, address) {
 }
 function edit(w) {
   const isSol = w && chainType(w.address) === 'sol'
+  const initPrefs = normalizeWalletPrefs(w?.prefs)
+  const initChains = w?.chains || []
+  const allActionKeys = Object.keys(actions)
+  const renderProfileOpts = (selectedId) =>
+    `<option value="">自定义配置（不绑定模板）</option>` +
+    profiles
+      .map(
+        (p) =>
+          `<option value="${esc(p.id)}" ${p.id === selectedId ? 'selected' : ''}>${esc(p.name)}</option>`,
+      )
+      .join('')
   modal(
-    w ? '编辑钱包' : '添加钱包',
+    w ? '编辑钱包与定制监控' : '添加钱包',
     (!w
       ? `<div class="line"><span class="grow">只需公开地址，无需连接钱包</span>${btn('import', 'import', '批量导入', 'bare')}</div>`
       : '') +
-      field(
-        'address',
-        '钱包地址',
-        w?.address,
-        '0x… 或 Solana 地址',
-        w ? 'readonly' : 'required maxlength="44"',
-      ) +
-      field('label', '名称', w?.label, '可选', 'maxlength="64"') +
-      groupField(w?.group ?? (examples() ? '' : page() === 'wallet' ? group : filters.group)) +
-      (isSol ? '' : chainPickerHtml(w?.chains || [])) +
-      '<p>默认监控全部已启用网络，也可为单个 EVM 地址定制监控链。首次添加从当前时间开始。</p>',
+      `<section class="modalSection">
+        <div class="secHead"><strong>钱包信息</strong></div>
+        ${field(
+          'address',
+          '钱包地址',
+          w?.address,
+          '0x… 或 Solana 地址',
+          w ? 'readonly' : 'required maxlength="44"',
+        )}
+        <div class="twoCol">
+          ${field('label', '名称', w?.label, '可选', 'maxlength="64"')}
+          ${groupField(w?.group ?? (examples() ? '' : page() === 'wallet' ? group : filters.group))}
+        </div>
+      </section>
+      <section class="modalSection">
+        <div class="secHead"><strong>监控模板 <em class="newPill">NEW</em></strong><small>复用已保存的配置，或在下方按需自定义</small></div>
+        <div class="line profileBar">
+          <select name="profileId" class="grow" aria-label="选择监控模板">${renderProfileOpts(initPrefs.profileId)}</select>
+          <button type="button" id="saveProfToggle" class="subBtn">存为模板</button>
+          <button type="button" id="delProfBtn" class="bare danger" ${initPrefs.profileId ? '' : 'hidden'}>删除</button>
+        </div>
+        <div id="newProfRow" class="line" hidden>
+          <input type="text" name="newProfileName" placeholder="模板名称，如：大额聪明钱" maxlength="40" class="grow">
+          <button type="button" id="saveProfConfirm" class="primary">保存模板</button>
+        </div>
+      </section>
+      <section class="modalSection">
+        <div class="secHead"><strong>接收提醒与显示渠道</strong></div>
+        <div class="switchList">
+          <label class="switchCard">
+            <div><b>应用内交易提醒</b><small>命中下方过滤条件时，在任意页面弹出交易提示并响铃</small></div>
+            <input type="checkbox" class="toggle" name="inApp" value="1" ${initPrefs.inApp ? 'checked' : ''}>
+          </label>
+          <label class="switchCard">
+            <div><b>Telegram 推送</b><small>${tg.enabled ? '允许该钱包命中规则时推送到 Telegram' : '服务端未配置 Telegram，配置后自动生效'}</small></div>
+            <input type="checkbox" class="toggle" name="tg" value="1" ${initPrefs.tg ? 'checked' : ''}>
+          </label>
+          <label class="switchCard">
+            <div><b>同步过滤实时动态（Feed）</b><small>开启后，不满足下方过滤条件的动态也会从实时动态流隐藏</small></div>
+            <input type="checkbox" class="toggle" name="filterFeed" value="1" ${initPrefs.filterFeed ? 'checked' : ''}>
+          </label>
+        </div>
+      </section>
+      <section class="modalSection">
+        <div class="secHead"><strong>监控与提醒过滤</strong><button type="button" id="resetWalletPrefs" class="bare linkBtn">恢复默认</button></div>
+        <details class="filterBox" id="walletKindsBox">
+          <summary><div class="grow"><b>交易类型过滤</b><small>指定哪些链上行为触发提醒</small></div><span class="sumCount" id="wKindsCount"></span></summary>
+          <div class="chipPreview" id="wKindsPreview"></div>
+          <div class="filterBody">
+            <div class="line limits">
+              <button type="button" data-wkinds="">全选</button>
+              <button type="button" data-wkinds="${SWAP_KINDS}">仅 Swap</button>
+              <button type="button" data-wkinds="${DEFI_KINDS}">DeFi 借贷/质押</button>
+              <button type="button" data-wkinds="${TRANSFER_KINDS}">转账</button>
+              <button type="button" data-wkinds="${AUTH_KINDS}">授权</button>
+            </div>
+            <div class="kindGrid">${allActionKeys
+              .map(
+                (k) =>
+                  `<label class="check kindOpt"><input type="checkbox" name="wkinds" value="${k}" ${!initPrefs.kinds.length || initPrefs.kinds.includes(k) ? 'checked' : ''}><span class="badge ${k}">${esc(actions[k])}</span></label>`,
+              )
+              .join('')}</div>
+          </div>
+        </details>
+        <details class="filterBox chainBox" id="walletChainsBox" ${isSol ? 'hidden' : ''}>
+          <summary><div class="grow"><b>监控链选择（EVM）</b><small>限定该地址监控与提醒的链</small></div><span class="sumCount" id="wChainsCount"></span></summary>
+          <div class="chipPreview" id="wChainsPreview"></div>
+          <div class="filterBody">
+            <label class="check"><input type="checkbox" name="allChains" value="1" ${initChains.length ? '' : 'checked'}>监控全部已启用 EVM 网络（默认）</label>
+            <div class="chainGrid" ${initChains.length ? '' : 'hidden'}>${evmChains
+              .map(
+                (c) =>
+                  `<label class="check chainOpt"><input type="checkbox" name="chains" value="${c}" ${!initChains.length || initChains.includes(c) ? 'checked' : ''}>${chainLogo(c)}<span>${esc(networks[c][0])}</span></label>`,
+              )
+              .join('')}</div>
+          </div>
+        </details>
+        <div class="filterRow">
+          <div class="grow"><b>最低金额门槛（Min. USD）</b><small>忽略低于该美元估值的动态</small></div>
+          <div class="usdInput"><span>$</span><input type="number" name="minUsd" min="0" step="any" placeholder="0.00" value="${initPrefs.minUsd || ''}"></div>
+        </div>
+        <div class="line limits">
+          ${[0, 100, 500, 1000, 10000].map((n) => `<button type="button" data-wmin="${n}">${n ? '≥ ' + compactUsd(n) : '不限'}</button>`).join('')}
+        </div>
+        <label class="switchCard compact">
+          <div><b>仅首次建仓提醒（New Trade）</b><small>仅当该钱包首次买入某个代币时触发提醒</small></div>
+          <input type="checkbox" class="toggle" name="newTradeOnly" value="1" ${initPrefs.newTradeOnly ? 'checked' : ''}>
+        </label>
+        <div class="tokenFilterWrap">
+          <label class="switchCard compact">
+            <div><b>指定代币过滤（Token Filter）</b><small>开启后仅在交易涉及指定合约或代币符号时提醒</small></div>
+            <input type="checkbox" class="toggle" name="tokenFilter" value="1" ${initPrefs.tokenFilter ? 'checked' : ''}>
+          </label>
+          <div id="wTokenInputWrap" ${initPrefs.tokenFilter ? '' : 'hidden'}>
+            <textarea rows="2" name="tokens" placeholder="输入代币合约 / Mint 地址或符号，逗号或换行分隔，如：USDC, 0x...">${esc((initPrefs.tokens || []).join(', '))}</textarea>
+          </div>
+        </div>
+      </section>`,
     (data, form) => {
       const addrVal = data.address.trim()
       if (!chainType(addrVal)) throw Error('请输入有效的 EVM 或 Solana 公开地址')
       const chains = readPickedChains(form, addrVal)
-      return write(w ? 'edit' : 'add', { rows: [{ address: addrVal, label: data.label, group: data.group, chains }] })
+      const prefs = readWalletPrefsFromForm(form)
+      return write(w ? 'edit' : 'add', {
+        rows: [{ address: addrVal, label: data.label, group: data.group, chains, prefs }],
+      })
     },
-    w ? '保存' : '开始监控',
+    w ? '应用设置' : '开始监控',
+    true,
   )
-  const form = dialog.querySelector('form')
-  bindChainPicker(form, w ? null : form.elements.address)
+  bindWalletEditor(dialog.querySelector('form'), w ? null : dialog.querySelector('form').elements.address)
+}
+function readWalletPrefsFromForm(form) {
+  const allActionKeys = Object.keys(actions)
+  const pickedKinds = [...form.querySelectorAll('input[name="wkinds"]:checked')].map((el) => el.value)
+  if (!pickedKinds.length) throw Error('请至少选择一种交易类型')
+  const kinds = pickedKinds.length >= allActionKeys.length ? [] : pickedKinds
+  const tokenFilter = !!form.elements.tokenFilter?.checked
+  const rawTokens = String(form.elements.tokens?.value || '')
+    .split(/[\s,，]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  if (tokenFilter && !rawTokens.length) throw Error('开启指定代币过滤后，请至少填写一个代币地址或符号')
+  return normalizeWalletPrefs({
+    profileId: form.elements.profileId?.value || '',
+    inApp: !!form.elements.inApp?.checked,
+    tg: !!form.elements.tg?.checked,
+    filterFeed: !!form.elements.filterFeed?.checked,
+    kinds,
+    minUsd: Number(form.elements.minUsd?.value || 0),
+    newTradeOnly: !!form.elements.newTradeOnly?.checked,
+    tokenFilter,
+    tokens: rawTokens,
+  })
+}
+function bindWalletEditor(form, addrInput) {
+  const allActionKeys = Object.keys(actions)
+  const profSel = form.elements.profileId
+  const delProfBtn = form.querySelector('#delProfBtn')
+  const newProfRow = form.querySelector('#newProfRow')
+  const saveProfToggle = form.querySelector('#saveProfToggle')
+  const saveProfConfirm = form.querySelector('#saveProfConfirm')
+  const chainBox = form.querySelector('#walletChainsBox')
+  const allChainsCb = form.elements.allChains
+  const chainGrid = form.querySelector('.chainGrid')
+  const tokenWrap = form.querySelector('#wTokenInputWrap')
+
+  function syncPreviews() {
+    const pickedKinds = [...form.querySelectorAll('input[name="wkinds"]:checked')].map((el) => el.value)
+    form.querySelector('#wKindsCount').textContent =
+      pickedKinds.length >= allActionKeys.length
+        ? `全部 ${allActionKeys.length} 类`
+        : `${pickedKinds.length} / ${allActionKeys.length} 类`
+    const kPrev = form.querySelector('#wKindsPreview')
+    kPrev.innerHTML =
+      pickedKinds.length >= allActionKeys.length
+        ? '<span class="miniChip">全部交易类型</span>'
+        : pickedKinds
+            .slice(0, 6)
+            .map((k) => `<span class="miniChip">${esc(actions[k])}</span>`)
+            .join('') +
+          (pickedKinds.length > 6 ? `<span class="miniChip muted">+${pickedKinds.length - 6}</span>` : '')
+
+    if (addrInput) chainBox.hidden = chainType(addrInput.value.trim()) === 'sol'
+    if (allChainsCb && chainGrid) {
+      chainGrid.hidden = allChainsCb.checked
+      const pickedChains = allChainsCb.checked
+        ? evmChains
+        : [...form.querySelectorAll('input[name="chains"]:checked')].map((el) => el.value)
+      form.querySelector('#wChainsCount').textContent = allChainsCb.checked
+        ? `全部 ${evmChains.length} 条`
+        : `${pickedChains.length} / ${evmChains.length} 条`
+      form.querySelector('#wChainsPreview').innerHTML = allChainsCb.checked
+        ? '<span class="miniChip">全部已启用 EVM 链</span>'
+        : pickedChains
+            .map((c) => `<span class="miniChip">${esc(networks[c][0])}</span>`)
+            .join('') || '<span class="miniChip danger">未选择链</span>'
+    }
+    tokenWrap.hidden = !form.elements.tokenFilter.checked
+    delProfBtn.hidden = !profSel.value
+  }
+
+  function applyValuesToForm(vals) {
+    const p = normalizeWalletPrefs(vals)
+    form.elements.inApp.checked = p.inApp
+    form.elements.tg.checked = p.tg
+    form.elements.filterFeed.checked = p.filterFeed
+    form.elements.minUsd.value = p.minUsd || ''
+    form.elements.newTradeOnly.checked = p.newTradeOnly
+    form.elements.tokenFilter.checked = p.tokenFilter
+    form.elements.tokens.value = (p.tokens || []).join(', ')
+    const kSet = new Set(p.kinds.length ? p.kinds : allActionKeys)
+    for (const el of form.querySelectorAll('input[name="wkinds"]')) el.checked = kSet.has(el.value)
+    if (allChainsCb) {
+      const ch = Array.isArray(vals.chains) ? vals.chains : []
+      allChainsCb.checked = !ch.length
+      for (const el of form.querySelectorAll('input[name="chains"]'))
+        el.checked = !ch.length || ch.includes(el.value)
+    }
+    syncPreviews()
+  }
+
+  profSel.onchange = () => {
+    const p = profiles.find((x) => x.id === profSel.value)
+    if (p) applyValuesToForm(p)
+    else syncPreviews()
+  }
+  saveProfToggle.onclick = () => {
+    newProfRow.hidden = !newProfRow.hidden
+    if (!newProfRow.hidden) form.elements.newProfileName.focus()
+  }
+  saveProfConfirm.onclick = async () => {
+    const name = form.elements.newProfileName.value.trim()
+    if (!name) {
+      form.querySelector('#error').textContent = '请填写模板名称'
+      return
+    }
+    try {
+      const prefs = readWalletPrefsFromForm(form)
+      const chains =
+        !chainBox.hidden && allChainsCb && !allChainsCb.checked
+          ? [...form.querySelectorAll('input[name="chains"]:checked')].map((el) => el.value)
+          : []
+      if (!chainBox.hidden && allChainsCb && !allChainsCb.checked && !chains.length)
+        throw Error('请至少选择一个要监控的网络')
+      await api('update', { op: 'profile', name, chains, ...prefs })
+      const cfg = await api('config')
+      profiles = cfg.profiles || []
+      const created = profiles.find((x) => x.name === name)
+      profSel.innerHTML =
+        `<option value="">自定义配置（不绑定模板）</option>` +
+        profiles
+          .map(
+            (p) =>
+              `<option value="${esc(p.id)}" ${p.id === created?.id ? 'selected' : ''}>${esc(p.name)}</option>`,
+          )
+          .join('')
+      form.elements.newProfileName.value = ''
+      newProfRow.hidden = true
+      form.querySelector('#error').textContent = ''
+      toast('模板已保存')
+      syncPreviews()
+    } catch (err) {
+      form.querySelector('#error').textContent = err.message
+    }
+  }
+  delProfBtn.onclick = async () => {
+    const id = profSel.value
+    if (!id) return
+    try {
+      await api('update', { op: 'removeProfile', id })
+      profiles = profiles.filter((p) => p.id !== id)
+      profSel.innerHTML =
+        `<option value="">自定义配置（不绑定模板）</option>` +
+        profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')
+      profSel.value = ''
+      toast('模板已删除')
+      syncPreviews()
+    } catch (err) {
+      form.querySelector('#error').textContent = err.message
+    }
+  }
+  form.querySelector('#resetWalletPrefs').onclick = () => {
+    profSel.value = ''
+    applyValuesToForm({ ...DEFAULT_WALLET_PREFS, chains: [] })
+  }
+  for (const b of form.querySelectorAll('[data-wkinds]')) {
+    b.onclick = () => {
+      const list = b.dataset.wkinds ? b.dataset.wkinds.split(',') : allActionKeys
+      const set = new Set(list)
+      for (const el of form.querySelectorAll('input[name="wkinds"]')) el.checked = set.has(el.value)
+      syncPreviews()
+    }
+  }
+  for (const b of form.querySelectorAll('[data-wmin]')) {
+    b.onclick = () => {
+      form.elements.minUsd.value = +b.dataset.wmin ? b.dataset.wmin : ''
+    }
+  }
+  form.addEventListener('change', (e) => {
+    if (e.target !== profSel) syncPreviews()
+  })
+  if (addrInput) addrInput.oninput = syncPreviews
+  syncPreviews()
 }
 function upload() {
   const review = (text, group) => reviewCSV(text, group.trim(), wallets.map(w => w.address))
@@ -1304,6 +1623,26 @@ document.addEventListener('click', async (e) => {
       case 'move':
         modal('移动到分组', groupField(), (f) => write('group', { addresses, group: f.group }))
         break
+      case 'bulkProfile':
+        if (!profiles.length) {
+          toast('请先在编辑钱包中保存一个监控模板')
+          break
+        }
+        modal(
+          `批量套用监控模板（${addresses.length} 个钱包）`,
+          `<label>选择监控模板<select name="profileId" required>${profiles
+            .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
+            .join('')}</select></label>
+          <p>将把该模板的链选择（仅 EVM）、提醒渠道与过滤条件同步应用到所选钱包。</p>`,
+          (f) => write('applyProfile', { addresses, profileId: f.profileId }),
+          '批量套用',
+        )
+        break
+      case 'openToast': {
+        const item = tradeToastMap.get(v)
+        if (item) details(item)
+        break
+      }
       case 'toggle':
         await write(w.paused ? 'resume' : 'pause', { addresses })
         break
@@ -1385,22 +1724,45 @@ window.addEventListener('hashchange', () => {
   paint()
   window.scrollTo(0, 0)
 })
+function notifyNewItems(items) {
+  if (!items?.length) return
+  if (!lastAlertId) {
+    lastAlertId = items[0].id || 0
+    return
+  }
+  const fresh = items.filter((e) => e.id > lastAlertId)
+  if (!fresh.length) return
+  lastAlertId = Math.max(lastAlertId, fresh[0].id)
+  const alertable = fresh.filter((e) => e.walletAlert)
+  if (!alertable.length) return
+  beep()
+  for (const e of alertable.slice(0, 2).reverse()) showTradeToast(e)
+}
 function refreshFeed() {
-  if (page() === 'bell' || !loaded || pending) return
+  if (!loaded || pending) return
   if (refreshing) {
     dirty = true
     return
   }
   pending = setTimeout(async () => {
     pending = null
-    if (page() === 'feed' && (paused || rows.length > 60 || scrollY > 160)) {
+    if (page() !== 'feed') {
       try {
-        const probe = await api('feed?' + new URLSearchParams({ ...filters, limit: '1' }))
+        const probe = await api('feed?' + new URLSearchParams({ hideSpam: '1', limit: '5' }))
+        notifyNewItems(probe.items)
+      } catch {
+        /* ignore probe errors */
+      }
+      return
+    }
+    if (paused || rows.length > 60 || scrollY > 160) {
+      try {
+        const probe = await api('feed?' + new URLSearchParams({ ...filters, limit: '5' }))
         const newest = probe.items?.[0]
         if (newest && newest.id !== rows[0]?.id) {
           paused = true
           waiting = true
-          beep()
+          notifyNewItems(probe.items)
           top()
         }
       } catch {
@@ -1412,7 +1774,7 @@ function refreshFeed() {
     refreshing = true
     try {
       await loadRows()
-      if (page() === 'feed' && rows[0] && rows[0].id !== before) beep()
+      if (page() === 'feed' && rows[0] && rows[0].id !== before) notifyNewItems(rows)
     } catch {
       /* retry on next heartbeat */
     } finally {
