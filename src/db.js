@@ -10,6 +10,8 @@ import {
   normalizeWalletChains,
   normalizeWalletPrefs,
   matchesWalletPrefs,
+  matchChainRule,
+  blockedByChainRule,
   primaryTokenId,
   isSpamEvent,
   isSpoofToken,
@@ -133,11 +135,11 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
   }
   const now = () => Math.floor(Date.now() / 1000)
   let wallets, rules, profiles
-  function parsePrefs(raw) {
+  function parsePrefs(raw, addr = '') {
     try {
-      return normalizeWalletPrefs(typeof raw === 'string' ? JSON.parse(raw || '{}') : raw)
+      return normalizeWalletPrefs(typeof raw === 'string' ? JSON.parse(raw || '{}') : raw, addr)
     } catch {
-      return normalizeWalletPrefs(null)
+      return normalizeWalletPrefs(null, addr)
     }
   }
   function refresh() {
@@ -151,7 +153,7 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
           {
             ...w,
             chains: w.chains ? w.chains.split(',').filter(Boolean) : [],
-            prefs: parsePrefs(w.prefs),
+            prefs: parsePrefs(w.prefs, w.address),
           },
         ]),
     )
@@ -180,7 +182,9 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
           const chains = hasChains ? normalizeWalletChains(a, row.chains) : []
           check(chains !== null, '无效的监控网络')
           const hasPrefs = row.prefs !== undefined
-          const prefs = hasPrefs ? normalizeWalletPrefs(row.prefs) : normalizeWalletPrefs(null)
+          const prefs = hasPrefs
+            ? normalizeWalletPrefs(row.prefs, a)
+            : normalizeWalletPrefs(null, a)
           if (op === 'edit') {
             check(wallets.has(a), '钱包已不存在')
             const cur = wallets.get(a)
@@ -215,7 +219,7 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
           } else if (op === 'applyProfile') {
             const chains =
               chainType(a) === 'evm' ? normalizeWalletChains(a, targetProfile.chains) || [] : []
-            const prefs = normalizeWalletPrefs({ ...targetProfile, profileId: targetProfile.id })
+            const prefs = normalizeWalletPrefs({ ...targetProfile, profileId: targetProfile.id }, a)
             q('UPDATE wallets SET chains=?,prefs=? WHERE address=?').run(
               chains.join(','),
               JSON.stringify(prefs),
@@ -294,10 +298,12 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
       e.historical ||
       isAllowance(e) ||
       e.legs?.some((l) => isSpoofToken(e.chain, l.id, l.symbol)) ||
-      !matchesWalletPrefs(e, w.prefs) ||
-      !rules.some((r) => r.enabled && matches({ ...e, group: w.group }, r))
+      !matchesWalletPrefs(e, w.prefs)
     )
       return false
+    const hit = matchChainRule(e, w.prefs)
+    const ev = { ...e, group: w.group, bypassMinUsd: !!hit?.bypassMinUsd }
+    if (!rules.some((r) => r.enabled && matches(ev, r))) return false
     q('INSERT OR IGNORE INTO jobs VALUES(?,0,?)').run(id, now())
     return true
   }
@@ -336,6 +342,8 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
           continue
         }
         const ef = eventFields(e, false)
+        const w = wallets.get(e.address)
+        if (w && matchChainRule(e, w.prefs)) ef.spam = 0
         q(
           'UPDATE events SET usd=?,detail=?,token_id=?,mc=?,token_created=?,spam=? WHERE id=?',
         ).run(e.usd, JSON.stringify(e), ef.tokenId, ef.mc, ef.tokenCreated, ef.spam, id)
@@ -364,7 +372,9 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
       for (const e of events) {
         const w = wallets.get(e.address)
         if (!w || w.paused || w.since > e.time) continue
-        if (w.chains?.length && !w.chains.includes(e.chain)) continue
+        const hasChainRule = w.prefs?.chainRules?.some((r) => r.chain === e.chain)
+        if (w.chains?.length && !w.chains.includes(e.chain) && !hasChainRule) continue
+        if (blockedByChainRule(e, w.prefs)) continue
         const stored = JSON.stringify({
           ...e,
           firstSeen: Date.now(),
@@ -378,6 +388,7 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
         })
         const willPrice = pricing && eligible(e)
         const ef = eventFields(e, willPrice)
+        if (matchChainRule(e, w.prefs)) ef.spam = 0
         const firstBuy =
           e.kind === 'buy' &&
           ef.tokenId &&
@@ -430,6 +441,7 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
               if (old[k] !== undefined) confirmed[k] = old[k]
           }
           const cef = eventFields(confirmed, pricing && eligible(confirmed))
+          if (matchChainRule(confirmed, w.prefs)) cef.spam = 0
           q(
             'UPDATE events SET height=?,time=?,kind=?,usd=?,detail=?,token_id=?,mc=?,token_created=?,spam=? WHERE id=?',
           ).run(
@@ -483,7 +495,56 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
       add(
         "e.kind='buy' AND e.token_id!='' AND (SELECT COUNT(DISTINCT m.address) FROM events m WHERE m.kind='buy' AND m.chain=e.chain AND m.token_id=e.token_id AND m.time BETWEEN e.time-86400 AND e.time+86400)>=2",
       )
-    if (f.hideSpam === '1') add('e.spam=0')
+    function targetsMatchSql(targets, outParams) {
+      const idTokens = targets.map((t) => addressOf(t))
+      const symTokens = targets.filter((t) => !chainType(t) && t.length < 32).map((t) => t.toUpperCase())
+      const parts = []
+      if (idTokens.length) {
+        const ph = idTokens.map(() => '?').join(',')
+        parts.push(`json_extract(e.detail,'$.peer') IN (${ph})`)
+        outParams.push(...idTokens)
+        parts.push(`json_extract(e.detail,'$.to') IN (${ph})`)
+        outParams.push(...idTokens)
+      }
+      const legSub = []
+      if (idTokens.length) {
+        legSub.push(`json_extract(l.value,'$.id') IN (${idTokens.map(() => '?').join(',')})`)
+        outParams.push(...idTokens)
+      }
+      if (symTokens.length) {
+        legSub.push(`UPPER(json_extract(l.value,'$.symbol')) IN (${symTokens.map(() => '?').join(',')})`)
+        outParams.push(...symTokens)
+      }
+      if (legSub.length)
+        parts.push(`EXISTS (SELECT 1 FROM json_each(e.detail,'$.legs') l WHERE ${legSub.join(' OR ')})`)
+      return parts.length ? '(' + parts.join(' OR ') + ')' : '0'
+    }
+    function buildChainRulesUnion(filterFn, outParams) {
+      const clauses = []
+      for (const w of wallets.values()) {
+        const rules = (w.prefs?.chainRules || []).filter(filterFn)
+        if (!rules.length) continue
+        const byChain = new Map()
+        for (const r of rules) {
+          if (!byChain.has(r.chain)) byChain.set(r.chain, [])
+          byChain.get(r.chain).push(...r.targets)
+        }
+        for (const [c, targets] of byChain) {
+          const uniq = [...new Set(targets)]
+          const subParams = []
+          const tSql = targetsMatchSql(uniq, subParams)
+          clauses.push(`(e.address=? AND e.chain=? AND ${tSql})`)
+          outParams.push(w.address, c, ...subParams)
+        }
+      }
+      return clauses.length ? '(' + clauses.join(' OR ') + ')' : ''
+    }
+    if (f.hideSpam === '1') {
+      const spParams = []
+      const exemptSql = buildChainRulesUnion(() => true, spParams)
+      if (exemptSql) add(`(e.spam=0 OR ${exemptSql})`, ...spParams)
+      else add('e.spam=0')
+    }
     if (+f.min > 0 || +f.max > 0) {
       const range = []
       const rParams = []
@@ -499,6 +560,14 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
       if (f.unknown === '1')
         conditions.push("(e.usd IS NULL AND e.kind NOT IN ('approve','revoke'))")
       if (f.keepAuth === '1') conditions.push("e.kind IN ('approve','revoke')")
+      if (+f.min > 0 && !(+f.max > 0)) {
+        const bpParams = []
+        const bypassSql = buildChainRulesUnion((r) => r.bypassMinUsd !== false, bpParams)
+        if (bypassSql) {
+          conditions.push(bypassSql)
+          rParams.push(...bpParams)
+        }
+      }
       add('(' + conditions.join(' OR ') + ')', ...rParams)
     }
     if (+f.minMc > 0) add('e.mc>=?', +f.minMc)
@@ -527,6 +596,24 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
       check(Number.isInteger(time) && Number.isInteger(id))
       add('(e.time,e.id)<(?,?)', time, id)
     }
+    // Enforce per-wallet scoped chainRules (only: true excludes non-target events on that chain)
+    for (const w of wallets.values()) {
+      const cRules = w.prefs?.chainRules || []
+      if (!cRules.length) continue
+      const byChain = new Map()
+      for (const r of cRules) {
+        if (!byChain.has(r.chain)) byChain.set(r.chain, { only: false, targets: [] })
+        const entry = byChain.get(r.chain)
+        if (r.only !== false) entry.only = true
+        entry.targets.push(...r.targets)
+      }
+      for (const [c, info] of byChain) {
+        if (!info.only) continue
+        const tp = []
+        const tSql = targetsMatchSql([...new Set(info.targets)], tp)
+        add(`(e.address!=? OR e.chain!=? OR ${tSql})`, w.address, c, ...tp)
+      }
+    }
     // Enforce per-wallet Feed filtering for wallets with filterFeed enabled
     for (const w of wallets.values()) {
       const p = w.prefs
@@ -544,25 +631,24 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
         wp.push(p.minUsd)
       }
       if (p.tokenFilter && p.tokens?.length) {
-        const symTokens = p.tokens.filter((t) => t.length < 32).map((t) => t.toUpperCase())
-        const idTokens = p.tokens.map((t) => addressOf(t))
-        const sub = []
-        if (idTokens.length) {
-          sub.push('json_extract(l.value,\'$.id\') IN (' + idTokens.map(() => '?').join(',') + ')')
-          wp.push(...idTokens)
-        }
-        if (symTokens.length) {
-          sub.push(
-            'UPPER(json_extract(l.value,\'$.symbol\')) IN (' +
-              symTokens.map(() => '?').join(',') +
-              ')',
-          )
-          wp.push(...symTokens)
-        }
-        if (sub.length)
-          pass.push("EXISTS (SELECT 1 FROM json_each(e.detail,'$.legs') l WHERE " + sub.join(' OR ') + ')')
+        const tp = []
+        pass.push(targetsMatchSql(p.tokens, tp))
+        wp.push(...tp)
       }
-      if (pass.length) add('(e.address!=? OR (' + pass.join(' AND ') + '))', w.address, ...wp)
+      if (pass.length) {
+        const bypassClauses = []
+        const bp = []
+        for (const r of p.chainRules || []) {
+          if (!r.bypassMinUsd) continue
+          const rp = []
+          bypassClauses.push(`(e.chain=? AND ${targetsMatchSql(r.targets, rp)})`)
+          bp.push(r.chain, ...rp)
+        }
+        const okExpr = bypassClauses.length
+          ? `((${pass.join(' AND ')}) OR ${bypassClauses.join(' OR ')})`
+          : `(${pass.join(' AND ')})`
+        add(`(e.address!=? OR ${okExpr})`, w.address, ...wp, ...bp)
+      }
     }
     const lim = Math.max(1, Math.min(60, Number(f.limit) || 60))
     const rows =
@@ -598,6 +684,7 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
         tokenCreated: r.token_created ?? d.tokenMeta?.created ?? d.pricePool?.created ?? null,
         pricePending: pricing && !!r.pricing,
       }
+      item.watchHit = Boolean(w && matchChainRule(item, w.prefs))
       item.walletAlert = Boolean(w && w.prefs?.inApp !== false && matchesWalletPrefs(item, w.prefs))
       return item
     })
@@ -664,7 +751,9 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
             (w) =>
               !w.paused &&
               (chain === 'sol') === !w.address.startsWith('0x') &&
-              (!w.chains?.length || w.chains.includes(chain)),
+              (!w.chains?.length ||
+                w.chains.includes(chain) ||
+                w.prefs?.chainRules?.some((r) => r.chain === chain)),
           )
           .map((w) => w.address),
       ),
@@ -696,6 +785,7 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
       if (j) {
         const event = { ...JSON.parse(j.detail), firstBuy: !!j.first_buy },
           w = wallets.get(event.address)
+        const hit = w ? matchChainRule(event, w.prefs) : null
         return {
           ...j,
           event: { ...w, ...event },
@@ -703,7 +793,9 @@ export function open(file, notify = () => {}, tg = false, pricing = false) {
             !w.paused &&
             w.prefs?.tg !== false &&
             matchesWalletPrefs(event, w.prefs) &&
-            rules.some((r) => r.enabled && matches({ ...w, ...event }, r)),
+            rules.some(
+              (r) => r.enabled && matches({ ...w, ...event, bypassMinUsd: !!hit?.bypassMinUsd }, r),
+            ),
         }
       }
     },

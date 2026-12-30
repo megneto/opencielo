@@ -209,7 +209,7 @@ function showTradeToast(e) {
     .map((l) => `${String(l.amount).replace(/^-/, '')} ${l.symbol}`)
     .join(' → ')
   card.innerHTML = `<button type="button" class="tToastBody" data-act="openToast" data-v="${esc(String(e.id))}">
-    <div class="line">${chainLogo(e.chain)}<strong>${esc(e.label || short(e.address))}</strong><span class="badge ${e.kind}">${esc(actions[e.kind] || e.kind)}</span>${e.firstBuy ? '<em class="signalTag firstBuy">首买</em>' : ''}</div>
+    <div class="line">${chainLogo(e.chain)}<strong>${esc(e.label || short(e.address))}</strong><span class="badge ${e.kind}">${esc(actions[e.kind] || e.kind)}</span>${e.watchHit ? '<em class="signalTag watchHit">专项监控</em>' : ''}${e.firstBuy ? '<em class="signalTag firstBuy">首买</em>' : ''}</div>
     <div class="tToastMain">${esc(legsText)}</div>
     <small>${e.usd != null ? '约 ' + usd(e.usd) : '暂无估值'}${e.protocol ? ' · ' + esc(e.protocol) : ''}${e.mc ? ' · MC ' + compactUsd(e.mc) : ''}</small>
   </button><button type="button" class="bare square tToastClose" aria-label="关闭提醒">${icon('close', 14)}</button>`
@@ -423,6 +423,9 @@ function timeline() {
               ? ` · <span class="ageTag">币龄 ${tokenAge(e.tokenCreated, e.time)}</span>`
               : ''
             const signalHtml =
+              (e.watchHit
+                ? '<em class="signalTag watchHit" title="命中该钱包的「指定链 + 代币/合约」专项监控规则">专项监控</em>'
+                : '') +
               (e.firstBuy
                 ? '<em class="signalTag firstBuy" title="该钱包首次买入此代币">🚀 首买</em>'
                 : '') +
@@ -484,6 +487,11 @@ function formatWalletMonitor(w) {
   if (p.minUsd > 0) tags.push(`<span class="mTag">≥ ${compactUsd(p.minUsd)}</span>`)
   if (p.newTradeOnly) tags.push('<span class="mTag">仅首买</span>')
   if (p.tokenFilter && p.tokens.length) tags.push(`<span class="mTag">限 ${p.tokens.length} 币</span>`)
+  for (const r of p.chainRules || []) {
+    const cn = networks[r.chain]?.[0] || r.chain
+    const tgt = r.targets.length === 1 ? (r.targets[0].length > 14 ? short(r.targets[0]) : r.targets[0]) : r.targets.length + '目标'
+    tags.push(`<span class="mTag watch">${esc(cn + ': ' + (r.only ? '仅 ' : '') + tgt)}</span>`)
+  }
   if (p.filterFeed) tags.push('<span class="mTag">过滤Feed</span>')
   if (!p.inApp) tags.push('<span class="mTag muted">关弹窗</span>')
   if (!p.tg) tags.push('<span class="mTag muted">关TG</span>')
@@ -814,19 +822,26 @@ function edit(w) {
         </label>
         <div class="tokenFilterWrap">
           <label class="switchCard compact">
-            <div><b>指定代币过滤（Token Filter）</b><small>开启后仅在交易涉及指定合约或代币符号时提醒</small></div>
+            <div><b>指定代币过滤（全链通用）</b><small>开启后仅在交易涉及指定合约或代币符号时提醒</small></div>
             <input type="checkbox" class="toggle" name="tokenFilter" value="1" ${initPrefs.tokenFilter ? 'checked' : ''}>
           </label>
           <div id="wTokenInputWrap" ${initPrefs.tokenFilter ? '' : 'hidden'}>
             <textarea rows="2" name="tokens" placeholder="输入代币合约 / Mint 地址或符号，逗号或换行分隔，如：USDC, 0x...">${esc((initPrefs.tokens || []).join(', '))}</textarea>
           </div>
         </div>
+        <div class="chainRulesBox">
+          <div class="secHead">
+            <div><b>指定链的代币 / 合约专项监控</b><small>例如只监控该地址在 Arbitrum 上的 UNI 或早期合约活动，忽略该链其他无关动态</small></div>
+            <button type="button" id="addChainRuleBtn" class="subBtn">+ 添加规则</button>
+          </div>
+          <div id="chainRulesList"></div>
+        </div>
       </section>`,
     (data, form) => {
       const addrVal = data.address.trim()
       if (!chainType(addrVal)) throw Error('请输入有效的 EVM 或 Solana 公开地址')
       const chains = readPickedChains(form, addrVal)
-      const prefs = readWalletPrefsFromForm(form)
+      const prefs = readWalletPrefsFromForm(form, addrVal)
       return write(w ? 'edit' : 'add', {
         rows: [{ address: addrVal, label: data.label, group: data.group, chains, prefs }],
       })
@@ -834,9 +849,27 @@ function edit(w) {
     w ? '应用设置' : '开始监控',
     true,
   )
-  bindWalletEditor(dialog.querySelector('form'), w ? null : dialog.querySelector('form').elements.address)
+  bindWalletEditor(dialog.querySelector('form'), w ? null : dialog.querySelector('form').elements.address, initPrefs.chainRules || [])
 }
-function readWalletPrefsFromForm(form) {
+function readChainRulesFromForm(form) {
+  const out = []
+  for (const row of form.querySelectorAll('.cRuleRow')) {
+    const chain = row.querySelector('[data-cr="chain"]').value
+    const rawTargets = String(row.querySelector('[data-cr="targets"]').value || '')
+      .split(/[\s,，]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (!rawTargets.length) throw Error(`请为「${networks[chain]?.[0] || chain}」专项规则填写至少一个代币/合约地址或符号`)
+    out.push({
+      chain,
+      targets: rawTargets,
+      only: !!row.querySelector('[data-cr="only"]').checked,
+      bypassMinUsd: !!row.querySelector('[data-cr="bypass"]').checked,
+    })
+  }
+  return out
+}
+function readWalletPrefsFromForm(form, address = '') {
   const allActionKeys = Object.keys(actions)
   const pickedKinds = [...form.querySelectorAll('input[name="wkinds"]:checked')].map((el) => el.value)
   if (!pickedKinds.length) throw Error('请至少选择一种交易类型')
@@ -847,19 +880,24 @@ function readWalletPrefsFromForm(form) {
     .map((s) => s.trim())
     .filter(Boolean)
   if (tokenFilter && !rawTokens.length) throw Error('开启指定代币过滤后，请至少填写一个代币地址或符号')
-  return normalizeWalletPrefs({
-    profileId: form.elements.profileId?.value || '',
-    inApp: !!form.elements.inApp?.checked,
-    tg: !!form.elements.tg?.checked,
-    filterFeed: !!form.elements.filterFeed?.checked,
-    kinds,
-    minUsd: Number(form.elements.minUsd?.value || 0),
-    newTradeOnly: !!form.elements.newTradeOnly?.checked,
-    tokenFilter,
-    tokens: rawTokens,
-  })
+  const chainRules = readChainRulesFromForm(form)
+  return normalizeWalletPrefs(
+    {
+      profileId: form.elements.profileId?.value || '',
+      inApp: !!form.elements.inApp?.checked,
+      tg: !!form.elements.tg?.checked,
+      filterFeed: !!form.elements.filterFeed?.checked,
+      kinds,
+      minUsd: Number(form.elements.minUsd?.value || 0),
+      newTradeOnly: !!form.elements.newTradeOnly?.checked,
+      tokenFilter,
+      tokens: rawTokens,
+      chainRules,
+    },
+    address,
+  )
 }
-function bindWalletEditor(form, addrInput) {
+function bindWalletEditor(form, addrInput, initialChainRules = []) {
   const allActionKeys = Object.keys(actions)
   const profSel = form.elements.profileId
   const delProfBtn = form.querySelector('#delProfBtn')
@@ -870,6 +908,38 @@ function bindWalletEditor(form, addrInput) {
   const allChainsCb = form.elements.allChains
   const chainGrid = form.querySelector('.chainGrid')
   const tokenWrap = form.querySelector('#wTokenInputWrap')
+  const rulesList = form.querySelector('#chainRulesList')
+  const addRuleBtn = form.querySelector('#addChainRuleBtn')
+
+  function currentAllowedChains() {
+    const addr = (addrInput ? addrInput.value : form.elements.address?.value || '').trim()
+    return chainType(addr) === 'sol' ? ['sol'] : evmChains
+  }
+  function renderChainRuleRow(rule = {}) {
+    const allowed = currentAllowedChains()
+    const chain = allowed.includes(rule.chain) ? rule.chain : allowed[0]
+    const row = document.createElement('div')
+    row.className = 'cRuleRow'
+    row.innerHTML = `<div class="line">
+      <select data-cr="chain" aria-label="规则网络">${allowed
+        .map((c) => `<option value="${c}" ${c === chain ? 'selected' : ''}>${esc(networks[c][0])}</option>`)
+        .join('')}</select>
+      <input type="text" data-cr="targets" class="grow" placeholder="合约/Mint 地址（推荐防假币）或符号，如 UNI" value="${esc((rule.targets || []).join(', '))}">
+      <button type="button" class="bare square" data-cr="del" title="移除规则">${icon('close', 15)}</button>
+    </div>
+    <div class="cRuleOpts">
+      <label class="check"><input type="checkbox" data-cr="only" ${rule.only !== false ? 'checked' : ''}>仅监控此链上这些目标（忽略该链其他活动）</label>
+      <label class="check"><input type="checkbox" data-cr="bypass" ${rule.bypassMinUsd !== false ? 'checked' : ''}>豁免最低金额与垃圾屏蔽（支持早期无估值代币）</label>
+    </div>`
+    row.querySelector('[data-cr="del"]').onclick = () => row.remove()
+    rulesList.append(row)
+  }
+  function setChainRules(list = []) {
+    rulesList.innerHTML = ''
+    for (const r of list) renderChainRuleRow(r)
+  }
+  addRuleBtn.onclick = () => renderChainRuleRow({ chain: currentAllowedChains()[0], targets: [], only: true, bypassMinUsd: true })
+  setChainRules(initialChainRules)
 
   function syncPreviews() {
     const pickedKinds = [...form.querySelectorAll('input[name="wkinds"]:checked')].map((el) => el.value)
@@ -923,6 +993,7 @@ function bindWalletEditor(form, addrInput) {
       for (const el of form.querySelectorAll('input[name="chains"]'))
         el.checked = !ch.length || ch.includes(el.value)
     }
+    setChainRules(p.chainRules || [])
     syncPreviews()
   }
 
@@ -1189,6 +1260,7 @@ function details(e) {
   const primary = primaryTokenLeg(e)
   const charts = !auth && primary ? tokenChartUrls(e.chain, primary.id) : null
   const metaBits = [
+    e.watchHit ? '命中专项监控规则' : '',
     e.firstBuy ? '🚀 该钱包首次买入' : '',
     e.multiBuys >= 2 ? `🔥 24h 内 ${e.multiBuys} 个关注钱包买入` : '',
     e.mc ? '市值 MC ' + compactUsd(e.mc) : '',

@@ -174,9 +174,48 @@ export const DEFAULT_WALLET_PREFS = Object.freeze({
   newTradeOnly: false,
   tokenFilter: false,
   tokens: [],
+  chainRules: [],
 })
-export function normalizeWalletPrefs(raw) {
-  if (!raw || typeof raw !== 'object') return { ...DEFAULT_WALLET_PREFS, kinds: [], tokens: [] }
+function cleanTargets(raw) {
+  const arr = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? raw.split(/[\s,，]+/)
+      : []
+  return [
+    ...new Set(
+      arr
+        .map((t) => String(t || '').trim())
+        .filter((t) => t && t.length <= 64 && !/[\p{C}]/u.test(t))
+        .map((t) => addressOf(t)),
+    ),
+  ].slice(0, 50)
+}
+export function normalizeChainRules(raw, address = '') {
+  if (!Array.isArray(raw)) return []
+  const addrType = address ? chainType(address) : null
+  const out = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const chain = String(item.chain || '').trim()
+    if (!Object.hasOwn(networks, chain)) continue
+    if (addrType === 'sol' && chain !== 'sol') continue
+    if (addrType === 'evm' && chain === 'sol') continue
+    const targets = cleanTargets(item.targets)
+    if (!targets.length) continue
+    out.push({
+      chain,
+      targets,
+      only: item.only !== false,
+      bypassMinUsd: item.bypassMinUsd !== false,
+    })
+    if (out.length >= 20) break
+  }
+  return out
+}
+export function normalizeWalletPrefs(raw, address = '') {
+  if (!raw || typeof raw !== 'object')
+    return { ...DEFAULT_WALLET_PREFS, kinds: [], tokens: [], chainRules: [] }
   const rawKinds = Array.isArray(raw.kinds)
     ? raw.kinds
     : typeof raw.kinds === 'string'
@@ -185,19 +224,8 @@ export function normalizeWalletPrefs(raw) {
   const kinds = [...new Set(rawKinds.filter((k) => Object.hasOwn(actions, k)))]
   const allActionCount = Object.keys(actions).length
   const cleanKinds = kinds.length >= allActionCount ? [] : kinds
-  const rawTokens = Array.isArray(raw.tokens)
-    ? raw.tokens
-    : typeof raw.tokens === 'string'
-      ? raw.tokens.split(/[\s,，]+/)
-      : []
-  const tokens = [
-    ...new Set(
-      rawTokens
-        .map((t) => String(t || '').trim())
-        .filter((t) => t && t.length <= 64 && !/[\p{C}]/u.test(t))
-        .map((t) => addressOf(t)),
-    ),
-  ].slice(0, 50)
+  const tokens = cleanTargets(raw.tokens)
+  const chainRules = normalizeChainRules(raw.chainRules, address)
   const minUsd = Number(raw.minUsd || 0)
   return {
     profileId: typeof raw.profileId === 'string' ? raw.profileId.trim().slice(0, 60) : '',
@@ -209,10 +237,47 @@ export function normalizeWalletPrefs(raw) {
     newTradeOnly: Boolean(raw.newTradeOnly),
     tokenFilter: Boolean(raw.tokenFilter) && tokens.length > 0,
     tokens,
+    chainRules,
   }
+}
+export function matchesEventTarget(e, target) {
+  const t = addressOf(String(target || '').trim())
+  if (!t) return false
+  if (e.peer && addressOf(e.peer) === t) return true
+  if (e.to && addressOf(e.to) === t) return true
+  const isAddr = chainType(t) !== null
+  return (e.legs || []).some((l) => {
+    if (l.id && addressOf(l.id) === t) return true
+    if (!isAddr && t.length < 32 && String(l.symbol || '').toUpperCase() === t.toUpperCase()) {
+      return !isSpoofToken(e.chain, l.id, l.symbol)
+    }
+    return false
+  })
+}
+export function matchChainRule(e, rawPrefs) {
+  const rules = rawPrefs?.chainRules
+  if (!Array.isArray(rules) || !rules.length || !e?.chain) return null
+  for (const r of rules) {
+    if (r.chain === e.chain && r.targets?.some((t) => matchesEventTarget(e, t))) return r
+  }
+  return null
+}
+export function blockedByChainRule(e, rawPrefs) {
+  const rules = rawPrefs?.chainRules
+  if (!Array.isArray(rules) || !rules.length || !e?.chain) return false
+  const chainRules = rules.filter((r) => r.chain === e.chain)
+  if (!chainRules.some((r) => r.only !== false)) return false
+  return !chainRules.some((r) => r.targets?.some((t) => matchesEventTarget(e, t)))
 }
 export function matchesWalletPrefs(e, rawPrefs) {
   const p = normalizeWalletPrefs(rawPrefs)
+  const hit = matchChainRule(e, p)
+  if (hit) {
+    if (hit.bypassMinUsd) return true
+    if (p.minUsd > 0 && !isAllowance(e) && (e.usd == null || Number(e.usd) < p.minUsd)) return false
+    return true
+  }
+  if (blockedByChainRule(e, p)) return false
   if (p.kinds.length && !p.kinds.includes(e.kind)) return false
   if (p.newTradeOnly && !e.firstBuy) return false
   if (p.minUsd > 0) {
@@ -223,14 +288,7 @@ export function matchesWalletPrefs(e, rawPrefs) {
     }
   }
   if (p.tokenFilter && p.tokens.length) {
-    const ok = (e.legs || []).some((l) =>
-      p.tokens.some(
-        (tok) =>
-          l.id === addressOf(tok) ||
-          (tok.length < 32 && String(l.symbol || '').toUpperCase() === tok.toUpperCase()),
-      ),
-    )
-    if (!ok) return false
+    if (!p.tokens.some((tok) => matchesEventTarget(e, tok))) return false
   }
   return true
 }
@@ -244,7 +302,8 @@ export function hasCustomPrefs(w) {
       p.kinds.length ||
       p.minUsd > 0 ||
       p.newTradeOnly ||
-      (p.tokenFilter && p.tokens.length),
+      (p.tokenFilter && p.tokens.length) ||
+      p.chainRules.length,
   )
 }
 const GMGN_CHAIN = { eth: 'eth', bsc: 'bsc', base: 'base', arb: 'arb', sol: 'sol' }
@@ -363,8 +422,10 @@ export function matches(e, r) {
     (r.multiBuys === '1' && !(e.multiBuys >= 2)) ||
     (r.hideSpam === '1' && (e.spam || isSpamEvent(e, e.pricePending))) ||
     (r.min > 0 &&
+      !e.bypassMinUsd &&
       (isAllowance(e) ? r.keepAuth !== '1' : e.usd == null ? r.unknown !== '1' : e.usd < r.min)) ||
     (r.max > 0 &&
+      !e.bypassMinUsd &&
       (isAllowance(e) ? r.keepAuth !== '1' : e.usd == null ? r.unknown !== '1' : e.usd > r.max)) ||
     (r.minMc > 0 && (mc == null || mc < Number(r.minMc))) ||
     (r.maxMc > 0 && (mc == null || mc > Number(r.maxMc))) ||

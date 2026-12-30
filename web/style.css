@@ -1551,6 +1551,10 @@ form label.check {
   background: #fff0e0;
   color: #c25112;
 }
+.signalTag.watchHit {
+  background: #eceaff;
+  color: #5a43d6;
+}
 [data-theme='dark'] .signalTag.firstBuy {
   background: #103229;
   color: #55edb3;
@@ -1558,6 +1562,10 @@ form label.check {
 [data-theme='dark'] .signalTag.multiBuy {
   background: #3d2412;
   color: #ff9d5c;
+}
+[data-theme='dark'] .signalTag.watchHit {
+  background: #2b244c;
+  color: #b5a6ff;
 }
 .mcTag {
   color: var(--ink);
@@ -1945,6 +1953,70 @@ input.toggle:checked::after {
 .mTag.muted {
   background: var(--line);
   color: var(--muted);
+}
+.mTag.watch {
+  background: #eceaff;
+  color: #5a43d6;
+  font-weight: 600;
+}
+[data-theme='dark'] .mTag.watch {
+  background: #2b244c;
+  color: #b5a6ff;
+}
+.chainRulesBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--hover);
+}
+.chainRulesBox b {
+  display: block;
+  font-size: 13px;
+  color: var(--ink);
+}
+#chainRulesList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#chainRulesList:empty::after {
+  content: '尚未添加专项规则（留空则按上方全局链与过滤条件监控）';
+  font-size: 12px;
+  color: var(--muted);
+}
+.cRuleRow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.cRuleRow select {
+  width: 112px;
+  height: 34px;
+  flex: none;
+  font-size: 12px;
+}
+.cRuleRow input[type='text'] {
+  height: 34px;
+  font-size: 12px;
+}
+.cRuleOpts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 2px;
+}
+.cRuleOpts label.check {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  gap: 6px;
 }
 /* In-app trade notification toast (bottom-right) */
 #tradeToast {

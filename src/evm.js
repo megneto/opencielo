@@ -70,6 +70,7 @@ async function allowance(chain, watched, tx, rc, time, lookup) {
     time,
     kind: raw === 0n ? 'revoke' : 'approve',
     peer,
+    to: id,
     ...(pInfo?.name ? { peerLabel: pInfo.name } : {}),
     ...(pInfo?.protocol ? { protocol: pInfo.protocol } : {}),
     legs: [{ id, symbol: symbol || short(id), amount: raw === 0n ? '0' : units(raw, d) }],
@@ -108,6 +109,8 @@ export async function decode(chain, watched, tx, rc, time, lookup) {
     const meta = nonZero.length
       ? analyzeReceipt(chain, address, tx, rc, nonZero, peer, quotes)
       : null
+    const txTo = tx?.to ? tx.to.toLowerCase() : ''
+    const mergedMeta = txTo ? { ...(meta || {}), to: txTo } : meta
     if (meta?.counterLeg && !map.has(meta.counterLeg.id)) {
       delta(map, meta.counterLeg.id, meta.counterLeg.raw, null, null, true)
     }
@@ -128,7 +131,7 @@ export async function decode(chain, watched, tx, rc, time, lookup) {
       time,
       map,
       peer,
-      meta,
+      mergedMeta,
     )
     if (e) result.push(e)
   }

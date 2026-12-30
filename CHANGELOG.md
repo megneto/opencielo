@@ -14,15 +14,17 @@ All notable changes to `opencielo` are documented in this file.
     - **Min. USD** per-wallet valuation threshold with quick presets.
     - **New Trade Alerts** toggle (trigger only on a wallet's first buy of a token).
     - **Token Filter** toggle + contract/mint/symbol allowlist.
-- **Database & API** (`src/db.js`, `web/shared.js`):
+    - **Scoped Chain + Token/Contract Watch Rules (`chainRules`)**: monitor only specific token(s) or contract(s) on a chosen chain (e.g., only `UNI` or an early contract on Arbitrum while excluding all other activity on that chain, without affecting other chains). Includes built-in conflict protection (`bypassMinUsd` + spam exemption) so early unpriced/zero-value tokens are never dropped by wallet/Feed `Min. USD` thresholds or the spam shield, and automatically enables chain watching even if that chain wasn't checked globally.
+- **Database & API** (`src/db.js`, `src/evm.js`, `src/events.js`, `web/shared.js`):
+  - Stored `tx.to` (`e.to`) on EVM events so direct contract interactions match scoped contract rules alongside token legs and `peer`.
   - Additive SQLite migration adding `wallets.prefs` and a `profiles` table (`profile`, `removeProfile`, `applyProfile` update ops).
-  - Enforced per-wallet preferences across Telegram scheduling, SQLite feed filtering (pagination-exact when `filterFeed` is enabled), and `walletAlert` flags for in-app toasts/audio.
+  - Enforced per-wallet preferences and scoped `chainRules` across chain watchlists, ingestion (`commit`), Telegram scheduling, SQLite feed filtering (pagination-exact), and `watchHit` / `walletAlert` flags for in-app toasts/audio.
 - **Wallet Management overview**: shows per-wallet chains, bound profile badge, and active filter chips at a glance, plus bulk **Apply Profile**.
 
 ### Security & Hygiene
 - Removed hardcoded Firebase project origin in `gce/login.js` in favor of a generic `*.firebaseapp.com` origin check.
 - Expanded `.gitignore` with `*.pem`, `*.key`, `*.cred`, and `allow.txt`.
-- Added unit tests covering per-wallet preferences, reusable profiles, feed filtering, and Telegram/in-app alert gating (`44/44` tests passing).
+- Added unit tests covering per-wallet preferences, scoped chain + token/contract rules (including early unpriced token Min. USD & spam exemption), reusable profiles, feed filtering, and Telegram/in-app alert gating (`45/45` tests passing).
 
 ---
 

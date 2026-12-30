@@ -813,3 +813,135 @@ test('per-wallet custom monitoring prefs, alert profiles, feed filtering and ale
   assert.equal(waAfter.prefs.minUsd, 500)
   db.close()
 })
+test('scoped chain + token/contract rules isolate chain activity and bypass minUsd/spam for early unpriced tokens', () => {
+  const db = open(':memory:', () => {}, true)
+  const earlyUni = '0xfa7f8980b0f1e64a2062791cc3b0871572f1f7f0'
+  const vaultContract = '0x5555555555555555555555555555555555555555'
+  const randomArbToken = '0x6666666666666666666666666666666666666666'
+  const fakeUsdc = '0x1111111111111111111111111111111111111111'
+
+  db.update('add', {
+    rows: [
+      {
+        address: a,
+        label: 'scoped_wallet',
+        chains: ['eth'], // Note: arb is NOT in chains, yet arb chainRule must auto-enable watch('arb')
+        prefs: {
+          tg: true,
+          inApp: true,
+          filterFeed: true,
+          kinds: ['buy'],
+          minUsd: 1000,
+          chainRules: [
+            { chain: 'arb', targets: ['UNI', vaultContract, 'USDC'], only: true, bypassMinUsd: true },
+          ],
+        },
+      },
+    ],
+  })
+  db.update('rule', { name: 'Global Whale TG', min: 1000 })
+
+  // 1. Adding an arb chainRule automatically includes the wallet in watch('arb')
+  assert.equal(db.watch('eth').has(a), true)
+  assert.equal(db.watch('arb').has(a), true)
+  assert.equal(db.watch('bsc').has(a), false)
+
+  const t0 = Math.floor(Date.now() / 1000) + 10
+  const events = [
+    // Early unpriced UNI transfer on Arbitrum (usd=null, kind='in') -> MUST pass & bypass minUsd/spam/kinds!
+    {
+      chain: 'arb',
+      hash: 'arb_uni_early',
+      address: a,
+      kind: 'in',
+      legs: [{ id: earlyUni, symbol: 'UNI', amount: '500' }],
+      time: t0,
+      height: 100,
+      usd: null,
+    },
+    // Unrelated $50,000 swap on Arbitrum -> MUST be blocked by arb only:true rule!
+    {
+      chain: 'arb',
+      hash: 'arb_other_big',
+      address: a,
+      kind: 'buy',
+      legs: [
+        { id: 'native', symbol: 'ETH', amount: '-15', quote: true },
+        { id: randomArbToken, symbol: 'OTHER', amount: '100000', quote: false },
+      ],
+      time: t0 + 10,
+      height: 101,
+      usd: 50000,
+    },
+    // Contract interaction on Arbitrum matching vaultContract via e.to -> MUST pass!
+    {
+      chain: 'arb',
+      hash: 'arb_vault_call',
+      address: a,
+      kind: 'deposit',
+      to: vaultContract,
+      legs: [{ id: randomArbToken, symbol: 'OTHER', amount: '-10' }],
+      time: t0 + 20,
+      height: 102,
+      usd: 0.5,
+    },
+    // Fake spoofed USDC on Arbitrum -> MUST NOT match symbol 'USDC'
+    {
+      chain: 'arb',
+      hash: 'arb_fake_usdc',
+      address: a,
+      kind: 'in',
+      legs: [{ id: fakeUsdc, symbol: 'USDC', amount: '999999' }],
+      time: t0 + 25,
+      height: 103,
+      usd: null,
+    },
+    // Normal $2,500 ETH buy -> Ethereum has no chainRule, so normal ETH monitoring works!
+    {
+      chain: 'eth',
+      hash: 'eth_big_buy',
+      address: a,
+      kind: 'buy',
+      legs: [
+        { id: usd, symbol: 'USDC', amount: '-2500', quote: true },
+        { id: b, symbol: 'GEM', amount: '100', quote: false },
+      ],
+      time: t0 + 30,
+      height: 104,
+      usd: 2500,
+    },
+    // Small $200 ETH buy -> hidden by wallet's minUsd: 1000 + filterFeed: true
+    {
+      chain: 'eth',
+      hash: 'eth_small_buy',
+      address: a,
+      kind: 'buy',
+      legs: [
+        { id: usd, symbol: 'USDC', amount: '-200', quote: true },
+        { id: b, symbol: 'GEM', amount: '8', quote: false },
+      ],
+      time: t0 + 40,
+      height: 105,
+      usd: 200,
+    },
+  ]
+
+  // Only 4 events should be committed (arb_other_big and arb_fake_usdc blocked at ingestion!)
+  assert.equal(db.commit(null, null, events), 4)
+
+  // Feed with hideSpam=1 AND global min=1000 STILL shows early unpriced UNI, vaultContract call, and eth_big_buy!
+  const items = db.feed({ hideSpam: '1', min: 1000 }).items
+  assert.deepEqual(
+    items.map((x) => x.hash),
+    ['eth_big_buy', 'arb_vault_call', 'arb_uni_early'],
+  )
+  const uniItem = items.find((x) => x.hash === 'arb_uni_early')
+  assert.equal(uniItem.spam, false)
+  assert.equal(uniItem.watchHit, true)
+  assert.equal(uniItem.walletAlert, true)
+  assert.equal(items.find((x) => x.hash === 'eth_big_buy').watchHit, false)
+
+  // Telegram jobs: arb_uni_early, arb_vault_call (both bypassed min:1000!), and eth_big_buy = 3 jobs
+  assert.equal(db.pending(), 3)
+  db.close()
+})

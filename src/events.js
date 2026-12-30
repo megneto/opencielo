@@ -65,6 +65,7 @@ export function activity(chain, address, hash, height, time, map, peer = '', met
     kind,
     legs,
     peer,
+    ...(meta?.to ? { to: meta.to } : {}),
     ...(meta?.peerLabel ? { peerLabel: meta.peerLabel } : {}),
     ...(meta?.protocol ? { protocol: meta.protocol } : {}),
     ...(meta?.note ? { note: meta.note } : {}),
