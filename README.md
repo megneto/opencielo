@@ -96,6 +96,7 @@ docker compose up -d --build
 | [DEPLOY.md](./DEPLOY.md) | Always-on VPS deployment, Cloudflare Worker alerts & Telegram setup |
 | [HOSTING.md](./HOSTING.md) | RPC cost, bandwidth & latency trade-offs across chains |
 | [gce/](./gce) | Reference Nginx + email magic-link auth gateway & systemd templates for GCE/VPS |
+| [pages/](./pages) | Cloudflare Pages reverse-proxy Function (`BACKEND_ORIGIN`) + fallback landing page |
 | [.env.example](./.env.example) | Full environment variable reference |
 
 ---

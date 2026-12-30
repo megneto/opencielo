@@ -66,3 +66,58 @@ test('email gateway protects private APIs, rejects replay and enforces account r
   await send('/auth/logout', {}, cookie)
   assert.equal((await send('/api/feed', null, cookie)).status, 401)
 })
+
+test('email gateway supports proxied Cloudflare Pages origin for continueUrl and CSRF', async (t) => {
+  const listen = async (server) => {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => { server.closeAllConnections(); server.close() })
+    return server.address().port
+  }
+  const backend = createServer((_req, res) => res.end('ok'))
+  const port = await listen(backend)
+  const email = 'allowed@example.com'
+  const allowed = new Set([email])
+  let continueUrl = ''
+  const call = async (_k, action, data) => {
+    if (action === 'sendOobCode') { continueUrl = data.continueUrl; return {} }
+    return { idToken: 'tok', email, localId: 'uid' }
+  }
+  const host = 'origin.invalid'
+  const proxyOrigin = 'https://proxy.pages.dev'
+  const server = gateway({
+    host,
+    extraOrigins: [proxyOrigin],
+    password: 'private',
+    key: 'local',
+    allowed,
+    call,
+    port,
+  })
+  const publicPort = await listen(server)
+  const send = async (path, data, origin = proxyOrigin, fwd = proxyOrigin) => {
+    const client = (await import('node:http')).request({
+      host: '127.0.0.1',
+      port: publicPort,
+      path,
+      method: data ? 'POST' : 'GET',
+      headers: {
+        host,
+        origin,
+        'x-forwarded-origin': fwd,
+        'content-type': 'application/json',
+      },
+    })
+    client.end(data && JSON.stringify(data))
+    const [res] = await once(client, 'response')
+    let body = ''
+    for await (const chunk of res) body += chunk
+    return { status: res.statusCode, headers: res.headers, body }
+  }
+  assert.equal((await send('/auth/send', { email })).status, 202)
+  assert.equal(continueUrl, proxyOrigin + '/')
+  assert.equal((await send('/auth/send', { email }, 'https://evil.invalid', 'https://evil.invalid')).status, 403)
+  const verify = await send('/auth/verify', { email, code: 'valid-code-123456' })
+  assert.equal(verify.status, 200)
+  assert.match(verify.headers['set-cookie'][0], /^__Host-opencielo=/)
+})

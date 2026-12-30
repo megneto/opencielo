@@ -2,9 +2,13 @@
 
 All notable changes to `opencielo` are documented in this file.
 
-## 2026-12-30 — Per-Wallet Custom Monitoring & Alert Profiles
+## 2026-12-30 — Per-Wallet Custom Monitoring, Alert Profiles & Cloudflare Pages Proxy
 
 ### Added
+- **Cloudflare Pages transparent proxy & fallback landing page** (`pages/`):
+  - Added `pages/functions/[[path]].js` to transparently proxy all requests (including SSE `/api/stream` and `__Host-` session cookies) to a private `BACKEND_ORIGIN` environment variable configured in Cloudflare Pages—keeping the browser URL on `*.pages.dev` without committing any backend IP or hostname to Git.
+  - When `BACKEND_ORIGIN` is unset, automatically serves the static open-source landing page in `pages/public/index.html`.
+  - Updated `gce/gateway.mjs` and `gce/https.conf` to support optional `EXTRA_ORIGINS` and `PROXY_SECRET` for proxied email magic-link `continueUrl` and CSRF validation.
 - **Cielo-style Edit Wallet modal** (`web/app.js`, `web/style.css`):
   - **Alert Profiles**: save reusable monitoring configurations (chains, alert channels, transaction types, minimum USD, first-buy-only, token filter) and apply them to individual wallets or in bulk from Wallet Management.
   - **Alert Channels**: per-wallet toggles for **In-App Trade Notifications** (clickable bottom-right trade toast + chime across all tabs), **Telegram Alerts**, and optional **Sync to Feed Filter**.
@@ -24,7 +28,7 @@ All notable changes to `opencielo` are documented in this file.
 ### Security & Hygiene
 - Removed hardcoded Firebase project origin in `gce/login.js` in favor of a generic `*.firebaseapp.com` origin check.
 - Expanded `.gitignore` with `*.pem`, `*.key`, `*.cred`, and `allow.txt`.
-- Added unit tests covering per-wallet preferences, scoped chain + token/contract rules (including early unpriced token Min. USD & spam exemption), reusable profiles, feed filtering, and Telegram/in-app alert gating (`45/45` tests passing).
+- Added unit tests covering per-wallet preferences, scoped chain + token/contract rules (including early unpriced token Min. USD & spam exemption), reusable profiles, feed filtering, Telegram/in-app alert gating, and proxied Cloudflare Pages gateway origin validation (`46/46` tests passing).
 
 ---
 

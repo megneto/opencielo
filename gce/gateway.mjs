@@ -23,10 +23,25 @@ async function identity(key, method, body) {
   return data
 }
 
-export function gateway({ host, password, key, allowed, call = identity, port = 4317 }) {
+export function gateway({
+  host,
+  extraOrigins = [],
+  proxySecret = '',
+  password,
+  key,
+  allowed,
+  call = identity,
+  port = 4317,
+}) {
   if (!host || !password || !key || !allowed.size) throw Error('Missing access configuration')
   const auth = 'Basic ' + Buffer.from('team:' + password).toString('base64')
   const origin = 'https://' + host
+  const allowedOrigins = new Set([
+    origin,
+    ...extraOrigins
+      .map((o) => String(o || '').trim().replace(/\/+$/, ''))
+      .filter((o) => /^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(o)),
+  ])
   const sessions = new Map()
   const sends = new Map()
   const server = createServer(async (req, res) => {
@@ -47,8 +62,20 @@ export function gateway({ host, password, key, allowed, call = identity, port = 
       const path = req.url.split('?')[0]
       const post = req.method === 'POST'
       if (!post && req.method !== 'GET') return end(405)
-      if (post && (req.headers.origin !== origin || !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')))
+      if (
+        post &&
+        (!allowedOrigins.has(req.headers.origin) ||
+          !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || ''))
+      )
         return end(403)
+      const fwdOrigin = String(req.headers['x-forwarded-origin'] || '').trim().replace(/\/+$/, '')
+      const proxyTrusted = !proxySecret || req.headers['x-proxy-secret'] === proxySecret
+      const activeOrigin =
+        proxyTrusted && allowedOrigins.has(fwdOrigin)
+          ? fwdOrigin
+          : allowedOrigins.has(req.headers.origin)
+            ? req.headers.origin
+            : origin
       if (!post && assets.has(path)) return asset(path)
       const token = (req.headers.cookie || '').split(/;\s*/).find(x => x.startsWith(cookie + '='))?.slice(cookie.length + 1)
       const session = sessions.get(token)
@@ -72,7 +99,7 @@ export function gateway({ host, password, key, allowed, call = identity, port = 
           if (allowed.has(email) && !(sends.get(email) > Date.now())) {
             sends.set(email, Date.now() + 60000)
             call(key, 'sendOobCode', { requestType: 'EMAIL_SIGNIN', email,
-              continueUrl: origin + '/', canHandleCodeInApp: true })
+              continueUrl: activeOrigin + '/', canHandleCodeInApp: true })
               .catch(() => console.warn('Email delivery request failed'))
           }
           return end(202)
@@ -124,6 +151,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const env = process.env
   const allowed = new Set(readFileSync('/etc/opencielo-web/allow.txt', 'utf8')
     .split(/\s+/).filter(Boolean).map(x => x.toLowerCase()))
-  gateway({ host: env.PUBLIC_HOST, password: env.TEAM_PASSWORD, key: env.IDENTITY_KEY, allowed })
-    .listen(4380, '127.0.0.1')
+  const extraOrigins = String(env.EXTRA_ORIGINS || '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+  gateway({
+    host: env.PUBLIC_HOST,
+    extraOrigins,
+    proxySecret: env.PROXY_SECRET || '',
+    password: env.TEAM_PASSWORD,
+    key: env.IDENTITY_KEY,
+    allowed,
+  }).listen(4380, '127.0.0.1')
 }

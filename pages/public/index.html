@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>opencielo · Self-Hosted Multi-Chain Wallet Tracker</title>
+    <link rel="icon" href="/mark.svg" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0d0e14;
+        --panel: #161821;
+        --line: #292c38;
+        --ink: #ecedf7;
+        --muted: #929ab3;
+        --accent: #8f96ff;
+        --lav: #262944;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 28px 18px;
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.65 Inter, 'Segoe UI', system-ui, sans-serif;
+      }
+      main {
+        width: min(640px, 100%);
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 32px;
+      }
+      .top { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+      h1 { margin: 0; font-size: 26px; letter-spacing: -0.6px; }
+      p { margin: 0 0 14px; color: var(--muted); }
+      .pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 22px; }
+      .pills span {
+        font-size: 12px;
+        padding: 4px 10px;
+        border-radius: 99px;
+        background: var(--lav);
+        color: var(--accent);
+        font-weight: 600;
+      }
+      pre {
+        margin: 0 0 18px;
+        padding: 14px 16px;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        background: #0f1119;
+        overflow-x: auto;
+        font: 13px/1.6 ui-monospace, Consolas, monospace;
+        color: #d9def2;
+      }
+      .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+      a.btn {
+        display: inline-flex;
+        align-items: center;
+        padding: 10px 16px;
+        border-radius: 10px;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      a.primary { background: #6650ed; color: white; }
+      a.sub { border: 1px solid var(--line); color: var(--ink); }
+      small { display: block; margin-top: 20px; color: var(--muted); font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="top">
+        <img src="/mark.svg" width="44" height="44" alt="opencielo" />
+        <div>
+          <h1>opencielo</h1>
+          <p style="margin:0;font-size:13px">Self-hosted, zero-dependency multi-chain wallet tracker</p>
+        </div>
+      </div>
+      <p>
+        Cielo Finance is shutting down soon. <strong>opencielo</strong> is an open-source, MIT-licensed alternative built with a single Node.js process and SQLite so you can run wallet tracking locally or on your own VPS.
+      </p>
+      <div class="pills">
+        <span>Ethereum</span><span>BSC</span><span>Base</span><span>Arbitrum</span>
+        <span>HyperEVM</span><span>Robinhood Chain</span><span>Solana</span>
+      </div>
+      <pre>git clone https://github.com/megneto/opencielo.git
+cd opencielo &amp;&amp; npm start</pre>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/megneto/opencielo">View on GitHub</a>
+        <a class="btn sub" href="https://github.com/megneto/opencielo/blob/main/README.zh-CN.md">简体中文文档</a>
+      </div>
+      <small>
+        Deploying as a private Cloudflare Pages gateway? Set <code>BACKEND_ORIGIN</code> as an encrypted environment variable in Cloudflare Pages to transparently proxy your self-hosted instance.
+      </small>
+    </main>
+  </body>
+</html>

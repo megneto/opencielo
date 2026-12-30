@@ -96,6 +96,7 @@ docker compose up -d --build
 | [DEPLOY.md](./DEPLOY.md) | VPS 完整版部署、Cloudflare Worker 群提醒与 Telegram 配置 |
 | [HOSTING.md](./HOSTING.md) | 各链节点成本、带宽与延迟参考 |
 | [gce/](./gce) | GCE / VPS 团队部署参考模板（Nginx + 邮箱一次性链接网关 + systemd） |
+| [pages/](./pages) | Cloudflare Pages 反向代理函数模板（通过私有 `BACKEND_ORIGIN` 隐藏源站 IP）与默认静态首页 |
 | [.env.example](./.env.example) | 全部环境变量说明 |
 
 ---
