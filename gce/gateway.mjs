@@ -10,7 +10,7 @@ const assets = new Map([
   ['/auth/login.js', ['text/javascript', 'login.js']],
   ['/auth/login', ['text/html', 'login.html']],
 ].map(([path, [type, file]]) => [path, [type, readFileSync(new URL(file, import.meta.url))]]))
-const routes = new Set(['/', '/app.js', '/style.css', '/art.js', '/shared.js', '/demo.js',
+const routes = new Set(['/', '/app.js', '/style.css', '/art.js', '/shared.js', '/demo.js', '/i18n.js',
   '/api/status', '/api/feed', '/api/stats', '/api/config', '/api/stream'])
 
 async function identity(key, method, body) {

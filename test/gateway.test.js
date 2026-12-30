@@ -58,6 +58,8 @@ test('email gateway protects private APIs, rejects replay and enforces account r
   const cookie = value.split(';')[0]
   assert.equal((await send('/auth/verify', { email, code })).status, 401)
   assert.equal((await send('/api/feed', null, cookie)).body, 'private')
+  for (const assetPath of ['/style.css', '/art.js', '/shared.js', '/demo.js', '/i18n.js'])
+    assert.equal((await send(assetPath, null, cookie)).status, 200)
   assert.equal((await send('/api/update', {}, cookie)).status, 404)
   assert.equal((await send('/hooks/anything', null, cookie)).status, 404)
   allowed.clear()
