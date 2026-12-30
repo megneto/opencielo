@@ -172,3 +172,25 @@ test('Solana webhook does not invent SOL if only token balances are present', ()
   assert.equal(e.legs.length, 1)
   assert.equal(e.legs[0].amount, '1.32')
 })
+test('Robinhood defaults to batch logs mode and flags eth_getLogs range limits without cooldown', async () => {
+  const rpc = rpcFor('robin', {
+    transport: async (_, opt) => {
+      const { method } = JSON.parse(opt.body)
+      if (method === 'eth_chainId') return response('0x1237')
+      if (method === 'eth_getLogs')
+        return Response.json({
+          jsonrpc: '2.0',
+          id: 1,
+          error: { code: -32602, message: 'query spans 50001 blocks, but only 30000 are allowed' },
+        })
+      return response('0x1')
+    },
+  })
+  assert.equal(rpc.local, false)
+  await assert.rejects(
+    rpc('eth_getLogs', [{}]),
+    (e) => e.rangeLimit === true && e.retry === 0,
+  )
+  // Node must NOT be cooled down after rangeLimit error
+  assert.equal(await rpc('eth_blockNumber'), '0x1')
+})

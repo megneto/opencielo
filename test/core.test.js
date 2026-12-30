@@ -945,3 +945,28 @@ test('scoped chain + token/contract rules isolate chain activity and bypass minU
   assert.equal(db.pending(), 3)
   db.close()
 })
+test('UI i18n defaults to English, sorts languages alphabetically, and translates actions & backend errors', async () => {
+  const i18n = await import('../web/i18n.js')
+  assert.equal(i18n.DEFAULT_LANG, 'en')
+  assert.equal(i18n.getLang(), 'en')
+  const labels = i18n.LANGUAGES.map((l) => l.label)
+  const sorted = [...labels].sort((a, b) => a.localeCompare(b, 'en'))
+  assert.deepEqual(labels, sorted)
+  assert.ok(i18n.LANGUAGES.length >= 10)
+  assert.equal(i18n.t('pageFeed'), 'Live Feed')
+  assert.equal(i18n.actionLabel('buy'), 'Buy')
+  assert.equal(i18n.translateBackendText('eth_getLogs · 请求过快 (HTTP 429)'), 'eth_getLogs · Rate limited (HTTP 429)')
+
+  i18n.setLang('zh-CN')
+  assert.equal(i18n.t('pageFeed'), '实时动态')
+  assert.equal(i18n.actionLabel('buy'), '买入')
+  assert.equal(i18n.translateBackendText('区块扫描'), '区块扫描')
+
+  i18n.setLang('ja')
+  assert.equal(i18n.t('pageFeed'), 'ライブフィード')
+  assert.equal(i18n.actionLabel('buy'), '購入')
+
+  // Reset back to default
+  i18n.setLang('invalid-code')
+  assert.equal(i18n.getLang(), 'en')
+})

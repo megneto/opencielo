@@ -76,6 +76,12 @@ async function request(url, method, params, sol, transport) {
     if (/usage limit|quota|exhausted|monthly limit/i.test(message))
       throw failure(method, '节点额度已用完' + tag, 900)
     if (/rate.limit|too many|limit exceeded/i.test(message)) throw failure(method, '请求受限' + tag, 60)
+    if (
+      method === 'eth_getLogs' &&
+      (code === -32000 || code === -32602) &&
+      /query spans|exceeds limit|block range|too large|more than \d+ results|max block range/i.test(message)
+    )
+      throw Object.assign(failure(method, '日志查询跨度过大' + tag, 0), { rangeLimit: true })
     if ([-32701, -32601].includes(code)) throw failure(method, '不支持此查询' + tag, 300)
     if (method === 'eth_call' && (code === 3 || /revert|invalid opcode/i.test(message)))
       throw failure(method, '合约调用回退', 0)
@@ -98,7 +104,7 @@ export function rpcFor(chain, config = {}) {
     issue = '',
     at = 0
   // Reserve request start times per client, without waiting on the previous response.
-  const interval = config.maxRps >= 1 ? Math.ceil(1000 / config.maxRps) : 0
+  const interval = config.maxRps > 0 ? Math.ceil(1000 / config.maxRps) : 0
   let nextRequest = 0
   async function raw(node, method, params = []) {
     if (interval) {
@@ -152,9 +158,12 @@ export function rpcFor(chain, config = {}) {
     lastIssue: issue,
     issueAt: at,
   })
-  // Small watchlists can skip almost all log requests using header blooms.
+  // Small watchlists can skip almost all log requests using header blooms,
+  // except ultra-fast chains (e.g. Robinhood ~10 blocks/s) where per-block scanning triggers 429s.
   rpc.local =
-    !sol && (process.env.EVM_MODE === 'local' || (!custom?.length && process.env.EVM_MODE !== 'logs'))
+    !sol &&
+    (process.env.EVM_MODE === 'local' ||
+      (!custom?.length && chain !== 'robin' && process.env.EVM_MODE !== 'logs'))
   return rpc
 }
 export async function pool(items, n, fn) {

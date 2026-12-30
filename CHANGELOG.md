@@ -2,6 +2,23 @@
 
 All notable changes to `opencielo` are documented in this file.
 
+## 2026-12-30 (Update 2) — Robinhood Chain Logs Collector Fix & Multi-Language UI
+
+### Fixed
+- **Robinhood Chain (`robin`) collector HTTP 429 & lag recovery** (`src/rpc.js`, `src/evm.js`):
+  - Switched Robinhood Chain (~10 blocks/s Arbitrum Orbit L2) from block-by-block `eth_getBlockByNumber` + `eth_getBlockReceipts` (`local` mode) to batch **`eth_getLogs` (`logs` mode)** by default, reducing RPC requests by ~2,000x.
+  - Added configurable per-chain batch span (`<CHAIN>_BATCH`, defaulting to `4,000` blocks for `robin` in logs mode) with dynamic halving on RPC `eth_getLogs` range/result limits (`rangeLimit` without triggering node cooldown) and automatic ramp-up on success.
+  - Added polite default rate limiting (`2 RPS` on public Robinhood RPC, configurable via `ROBIN_REPAIR_RPS`) and 4s steady-state polling to eliminate HTTP 429 stalls.
+  - Captured full transaction metadata (`txs.set`) for any hash matched via `eth_getLogs` even when `tx.from` / `tx.to` is a third-party relayer or solver contract.
+
+### Added
+- **Multi-language UI with English default** (`web/i18n.js`, `web/index.html`, `web/app.js`, `web/style.css`, `src/server.js`):
+  - Added an alphabetically sorted language selector (`Chinese (Simplified)`, `Chinese (Traditional)`, `English`, `French`, `German`, `Japanese`, `Korean`, `Portuguese`, `Russian`, `Spanish`, `Vietnamese`) directly on the main top navigation bar, persisted in `localStorage`.
+  - Set **English** as the default interface language across navigation, filters, badges, modals, Wallet Management, Alert Rules, Transaction Details, and Collector Status (including translated backend collector status/error messages).
+  - Added unit tests for Robinhood batch-logs mode / `rangeLimit` handling and `i18n` default language & alphabetical sorting (`48/48` tests passing).
+
+---
+
 ## 2026-12-30 — Per-Wallet Custom Monitoring, Alert Profiles & Cloudflare Pages Proxy
 
 ### Added

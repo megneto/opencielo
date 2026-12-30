@@ -987,7 +987,20 @@ summary {
   margin-top: 12px;
 }
 #theme {
+  margin: 0;
+}
+.asideTools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 8px 0;
+}
+.langSelect {
+  height: 34px;
+  padding: 0 24px 0 10px;
+  font-size: 12px;
+  border-radius: 9px;
+  max-width: 158px;
 }
 #bottom {
   margin-top: auto;
@@ -1206,7 +1219,8 @@ form label.check {
   }
   .brand,
   #bottom,
-  .health {
+  .health,
+  .asideTools {
     margin: 0;
   }
   #bottom,
@@ -1256,10 +1270,13 @@ form label.check {
   aside {
     overflow: auto;
   }
-  #theme {
-    position: absolute;
-    top: 18px;
-    right: 14px;
+  .asideTools {
+    padding: 6px 8px 16px;
+    justify-content: space-between;
+  }
+  .langSelect {
+    flex: 1;
+    max-width: none;
   }
   #library {
     overflow: auto;
@@ -1983,7 +2000,7 @@ input.toggle:checked::after {
   gap: 8px;
 }
 #chainRulesList:empty::after {
-  content: '尚未添加专项规则（留空则按上方全局链与过滤条件监控）';
+  content: attr(data-empty);
   font-size: 12px;
   color: var(--muted);
 }

@@ -16,22 +16,66 @@ import {
 } from './shared.js'
 import { icon, esc, avatar, tokenIcon, isSpoofToken, chainLogo, colors } from './art.js'
 import { sample, demo } from './demo.js'
+import {
+  LANGUAGES,
+  getLang,
+  getLocale,
+  setLang,
+  t,
+  actionLabel,
+  actionLabelsMap,
+  translateCsvProblem,
+  translateDemoGroup,
+  translateBackendText,
+} from './i18n.js'
 
 const $ = (s) => document.querySelector(s),
   dialog = $('dialog')
-const pages = { feed: '实时动态', wallet: '钱包管理', bell: '提醒规则' }
+const PAGE_KEYS = ['feed', 'wallet', 'bell']
+const pageTitle = (k) => t(k === 'wallet' ? 'pageWallet' : k === 'bell' ? 'pageBell' : 'pageFeed')
 const SWAP_KINDS = 'buy,sell,swap'
 const DEFI_KINDS = 'borrow,repay,deposit,withdraw,stake,unstake,lp_add,lp_remove,claim,bridge,liquidate,wrap,unwrap'
 const TRANSFER_KINDS = 'in,out,multi'
 const AUTH_KINDS = 'approve,revoke'
+function initLangSelector() {
+  const sel = $('#lang')
+  if (!sel) return
+  sel.innerHTML = LANGUAGES.map(
+    (l) => `<option value="${esc(l.code)}" ${l.code === getLang() ? 'selected' : ''}>${esc(l.label)}</option>`,
+  ).join('')
+  sel.title = t('langLabel')
+  sel.setAttribute('aria-label', t('langLabel'))
+  sel.onchange = () => {
+    setLang(sel.value)
+    applyLangStatic()
+    paint()
+    if (dialog.open && $('#healthPanel')) $('#healthPanel').innerHTML = healthPanel()
+  }
+}
+function applyLangStatic() {
+  document.documentElement.lang = getLang()
+  document.title = t('title')
+  const sum = $('#librarySummary')
+  if (sum) sum.textContent = t('groupsAndFilters')
+  const sel = $('#lang')
+  if (sel) {
+    sel.value = getLang()
+    sel.title = t('langLabel')
+    sel.setAttribute('aria-label', t('langLabel'))
+  }
+  theme(document.documentElement.dataset.theme === 'light')
+}
 function theme(light) {
   document.documentElement.dataset.theme = light ? 'light' : 'dark'
   const b = $('#theme')
   b.innerHTML = icon(light ? 'moon' : 'sun', 18)
-  b.title = light ? '切换深色模式' : '切换浅色模式'
+  b.title = light ? t('switchDark') : t('switchLight')
   b.setAttribute('aria-label', b.title)
 }
+setLang(getLang())
 theme(localStorage.getItem('theme') === 'light')
+initLangSelector()
+applyLangStatic()
 let density = localStorage.getItem('density') === 'lite' ? 'lite' : 'classic'
 document.documentElement.dataset.density = density
 const blank = () => ({
@@ -121,15 +165,19 @@ function liveNotice() {
   const el = $('#liveNotice')
   el.hidden = page() !== 'feed' || (!waiting && !stale && online)
   if (el.hidden) return
-  const label = !online ? '连接已断开，正在重连' : stale ? '同步失败，正在重试' : '动态已更新'
+  const label = !online
+    ? t('disconnectedReconnecting')
+    : stale
+      ? t('syncFailedRetrying')
+      : t('feedUpdated')
   el.innerHTML = btn(
     'latest',
     online ? 'feed' : 'network',
-    label + ' · ' + (online ? '查看最新' : '重新连接'),
+    label + ' · ' + (online ? t('viewLatest') : t('reconnect')),
     'primary',
   )
 }
-const page = () => (Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'feed')
+const page = () => (PAGE_KEYS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'feed')
 const examples = () => page() === 'feed' && preview && !wallets.length
 const list = () => (examples() ? sample : wallets)
 const groups = () =>
@@ -153,18 +201,18 @@ const select = (name, value, map, all) =>
     )
     .join('')}</select>`
 const groupSelect = (val, arr = groups()) =>
-  select('group', val, Object.fromEntries(arr.map((g) => [g, g])), '所有分组')
+  select('group', val, Object.fromEntries(arr.map((g) => [g, examples() ? translateDemoGroup(g) : g])), t('allGroups'))
 const addr = (address) => `<span class="mono">${esc(short(address))}</span>`
-const time = (t) => new Date(t * 1000).toLocaleString('zh-CN', { hour12: false })
-function ago(t) {
-  const s = Math.max(0, Math.floor(Date.now() / 1000 - t))
+const time = (tSec) => new Date(tSec * 1000).toLocaleString(getLocale(), { hour12: false })
+function ago(tSec) {
+  const s = Math.max(0, Math.floor(Date.now() / 1000 - tSec))
   return s < 60
-    ? s + ' 秒前'
+    ? t('agoSec', { n: s })
     : s < 3600
-      ? Math.floor(s / 60) + ' 分钟前'
+      ? t('agoMin', { n: Math.floor(s / 60) })
       : s < 86400
-        ? Math.floor(s / 3600) + ' 小时前'
-        : Math.floor(s / 86400) + ' 天前'
+        ? t('agoHour', { n: Math.floor(s / 3600) })
+        : t('agoDay', { n: Math.floor(s / 86400) })
 }
 const fmt = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 5 })
 const usd = (v) =>
@@ -184,18 +232,18 @@ function compactUsd(v) {
 function tokenAge(created, refTime) {
   if (!created) return ''
   const sec = Math.max(0, (refTime || Math.floor(Date.now() / 1000)) - Number(created))
-  if (sec < 3600) return Math.max(1, Math.floor(sec / 60)) + '分'
-  if (sec < 86400) return Math.floor(sec / 3600) + '小时'
-  if (sec < 86400 * 60) return Math.floor(sec / 86400) + '天'
-  if (sec < 86400 * 365) return Math.floor(sec / (86400 * 30)) + '月'
-  return (sec / (86400 * 365)).toFixed(1) + '年'
+  if (sec < 3600) return t('ageMin', { n: Math.max(1, Math.floor(sec / 60)) })
+  if (sec < 86400) return t('ageHour', { n: Math.floor(sec / 3600) })
+  if (sec < 86400 * 60) return t('ageDay', { n: Math.floor(sec / 86400) })
+  if (sec < 86400 * 365) return t('ageMonth', { n: Math.floor(sec / (86400 * 30)) })
+  return t('ageYear', { n: (sec / (86400 * 365)).toFixed(1) })
 }
 function toast(s) {
-  const t = $('#toast')
-  t.textContent = s
-  t.hidden = false
+  const el = $('#toast')
+  el.textContent = s
+  el.hidden = false
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => (t.hidden = true), 3200)
+  toastTimer = setTimeout(() => (el.hidden = true), 3200)
 }
 function showTradeToast(e) {
   const host = $('#tradeToast')
@@ -209,10 +257,10 @@ function showTradeToast(e) {
     .map((l) => `${String(l.amount).replace(/^-/, '')} ${l.symbol}`)
     .join(' → ')
   card.innerHTML = `<button type="button" class="tToastBody" data-act="openToast" data-v="${esc(String(e.id))}">
-    <div class="line">${chainLogo(e.chain)}<strong>${esc(e.label || short(e.address))}</strong><span class="badge ${e.kind}">${esc(actions[e.kind] || e.kind)}</span>${e.watchHit ? '<em class="signalTag watchHit">专项监控</em>' : ''}${e.firstBuy ? '<em class="signalTag firstBuy">首买</em>' : ''}</div>
+    <div class="line">${chainLogo(e.chain)}<strong>${esc(e.label || short(e.address))}</strong><span class="badge ${e.kind}">${esc(actionLabel(e.kind))}</span>${e.watchHit ? `<em class="signalTag watchHit">${esc(t('watchHit'))}</em>` : ''}${e.firstBuy ? `<em class="signalTag firstBuy">${esc(t('firstBuy'))}</em>` : ''}</div>
     <div class="tToastMain">${esc(legsText)}</div>
-    <small>${e.usd != null ? '约 ' + usd(e.usd) : '暂无估值'}${e.protocol ? ' · ' + esc(e.protocol) : ''}${e.mc ? ' · MC ' + compactUsd(e.mc) : ''}</small>
-  </button><button type="button" class="bare square tToastClose" aria-label="关闭提醒">${icon('close', 14)}</button>`
+    <small>${e.usd != null ? t('approx') + usd(e.usd) : t('noPrice')}${e.protocol ? ' · ' + esc(e.protocol) : ''}${e.mc ? ' · MC ' + compactUsd(e.mc) : ''}</small>
+  </button><button type="button" class="bare square tToastClose" aria-label="${esc(t('closeAlert'))}">${icon('close', 14)}</button>`
   card.querySelector('.tToastClose').onclick = () => card.remove()
   host.prepend(card)
   while (host.children.length > 3) host.lastElementChild.remove()
@@ -233,51 +281,49 @@ async function api(url, data) {
   if (r.headers.get('X-Opencielo-Access') === 'email') emailLogin = true
   if (emailLogin && r.status === 401) location.replace('/')
   const result = await r.json()
-  if (!r.ok) throw Error(result.error || '服务连接失败')
+  if (!r.ok) throw Error(result.error || t('serviceConnectFailed'))
   return result
 }
 function side() {
   const p = page(),
     g = p === 'feed' ? filters.group : group
-  $('#nav').innerHTML = Object.entries(pages)
-    .map(
-      ([k, v]) =>
-        `<a href="#${k}" class="${k === p ? 'chosen' : ''}">${icon(k, 19)}${v}${k === 'wallet' ? '<em>' + wallets.length + '</em>' : ''}</a>`,
-    )
-    .join('')
+  $('#nav').innerHTML = PAGE_KEYS.map(
+    (k) =>
+      `<a href="#${k}" class="${k === p ? 'chosen' : ''}">${icon(k, 19)}${esc(pageTitle(k))}${k === 'wallet' ? '<em>' + wallets.length + '</em>' : ''}</a>`,
+  ).join('')
   $('#groups').innerHTML =
-    `<h4>${examples() ? '示例分组' : '钱包分组'} ${small('add', 'plus', '添加钱包并分组')}</h4>` +
+    `<h4>${esc(examples() ? t('exampleGroups') : t('walletGroups'))} ${small('add', 'plus', t('addWalletAndGroup'))}</h4>` +
     ['', ...groups()]
       .map(
         (v, i) =>
-          `<button class="sidebtn ${g === v && p !== 'bell' ? 'on' : ''}" data-act="group" data-v="${esc(v)}"><span style="color:${i ? colors[(i - 1) % colors.length] : '#81889c'}">${icon(i ? 'folder' : 'grid')}</span><span class="clip">${esc(v || '全部钱包')}</span><em>${list().filter((w) => !v || w.group === v).length}</em></button>`,
+          `<button class="sidebtn ${g === v && p !== 'bell' ? 'on' : ''}" data-act="group" data-v="${esc(v)}"><span style="color:${i ? colors[(i - 1) % colors.length] : '#81889c'}">${icon(i ? 'folder' : 'grid')}</span><span class="clip">${esc(v ? (examples() ? translateDemoGroup(v) : v) : t('allWallets'))}</span><em>${list().filter((w) => !v || w.group === v).length}</em></button>`,
       )
       .join('') +
-    `<h4>已保存的筛选 ${small('save', 'plus', '保存当前筛选')}</h4>` +
+    `<h4>${esc(t('savedFilters'))} ${small('save', 'plus', t('saveCurrentFilter'))}</h4>` +
     (presets.length
       ? presets
           .map(
             (v, i) =>
-              `<div class="line">${btn('preset', 'save', v.name, 'sidebtn', '', i)}${small('unsave', 'close', '移除', i)}</div>`,
+              `<div class="line">${btn('preset', 'save', v.name, 'sidebtn', '', i)}${small('unsave', 'close', t('remove'), i)}</div>`,
           )
           .join('')
-      : '<p class="hint">保存常用筛选，方便下次查看</p>')
+      : `<p class="hint">${esc(t('savedFiltersHint'))}</p>`)
   footer()
 }
 function footer() {
   const states = Object.values(status).map((s) => s.state),
     err = states.includes('error') || states.includes('slow') || tg.error
   const text = !online
-    ? '服务断开'
+    ? t('svcDisconnected')
     : tg.error
-      ? '提醒发送异常'
+      ? t('alertError')
       : err
-        ? '部分网络延迟'
+        ? t('networkDelayed')
         : states.includes('ok')
-          ? '监控运行中'
-          : '网络待命'
+          ? t('monitoringActive')
+          : t('networksIdle')
   $('#bottom').innerHTML =
-    `<button class="health" data-act="status"><i class="dot ${!online || err ? 'warn' : !states.includes('ok') ? 'idle' : ''}"></i>${text}${icon('right', 14)}</button>
+    `<button class="health" data-act="status"><i class="dot ${!online || err ? 'warn' : !states.includes('ok') ? 'idle' : ''}"></i>${esc(text)}${icon('right', 14)}</button>
     `
 }
 function top() {
@@ -285,41 +331,41 @@ function top() {
   liveNotice()
   const densityToggle =
     p === 'feed'
-      ? `<span class="seg" role="group" aria-label="视图密度">${btn('density', '', 'Classic', density === 'classic' ? 'on' : '', '标准视图', 'classic')}${btn('density', '', 'Lite', density === 'lite' ? 'on' : '', '紧凑视图', 'lite')}</span>`
+      ? `<span class="seg" role="group" aria-label="${esc(t('viewDensity'))}">${btn('density', '', 'Classic', density === 'classic' ? 'on' : '', t('classicView'), 'classic')}${btn('density', '', 'Lite', density === 'lite' ? 'on' : '', t('liteView'), 'lite')}</span>`
       : ''
   $('#title').innerHTML =
-    `${small('menu', 'menu', '菜单')}${p === 'feed' ? '<span class="signal">' + icon('feed', 23) + '</span>' : ''}<h1>${pages[p]}</h1>` +
+    `${small('menu', 'menu', t('menu'))}${p === 'feed' ? '<span class="signal">' + icon('feed', 23) + '</span>' : ''}<h1>${esc(pageTitle(p))}</h1>` +
     densityToggle +
     (p === 'feed' && !examples()
-      ? `<span class="state"><i class="dot ${!online || paused || stale ? 'warn' : ''}"></i>${!online ? '离线' : paused ? '已暂停' : stale ? '待同步' : '页面已连接'}</span>`
+      ? `<span class="state"><i class="dot ${!online || paused || stale ? 'warn' : ''}"></i>${esc(!online ? t('offline') : paused ? t('paused') : stale ? t('pendingSync') : t('connected'))}</span>`
       : '') +
     '<span class="grow"></span>' +
     (p === 'feed'
-      ? small('sound', sound ? 'sound' : 'mute', sound ? '关闭提示音' : '开启提示音') +
+      ? small('sound', sound ? 'sound' : 'mute', sound ? t('muteSound') : t('enableSound')) +
         (examples()
           ? ''
-          : small('pause', paused ? 'play' : 'pause', paused ? '恢复刷新' : '暂停页面刷新'))
+          : small('pause', paused ? 'play' : 'pause', paused ? t('resumeRefresh') : t('pauseRefresh')))
       : '') +
-    (p === 'wallet' ? btn('csv', 'export', '导出', 'sub') : '') +
+    (p === 'wallet' ? btn('csv', 'export', t('export'), 'sub') : '') +
     (p === 'bell'
-      ? btn('newrule', 'plus', '新建规则', 'primary')
-      : btn('add', 'plus', '添加钱包', 'primary'))
+      ? btn('newrule', 'plus', t('newRule'), 'primary')
+      : btn('add', 'plus', t('addWallet'), 'primary'))
   $('#banner').innerHTML = examples()
-    ? `<div class="notice">${icon('info')}示例模式 · 以下为模拟交易，添加首个钱包后自动切换到真实监控。${btn('hide', '', '退出示例', 'bare')}</div>`
+    ? `<div class="notice">${icon('info')}${esc(t('demoBanner'))}${btn('hide', '', t('exitDemo'), 'bare')}</div>`
     : p === 'bell'
-      ? `<div class="notice">${icon('send')}${tg.enabled ? 'Telegram 已配置 · 待发送 ' + tg.pending + ' 条 ' + esc(tg.error) : 'Telegram 尚未配置，规则保存后可在服务端启用。'}${btn('setup', '', '配置说明', 'bare')}</div>`
+      ? `<div class="notice">${icon('send')}${tg.enabled ? esc(t('tgConfigured', { n: tg.pending, err: tg.error || '' })) : esc(t('tgNotConfigured'))}${btn('setup', '', t('setupGuide'), 'bare')}</div>`
       : ''
 }
 function tools() {
   const p = page(),
     f = filters
-  const query = `<div class="search">${icon('search')}<input type="search" id="search" aria-label="搜索" placeholder="${p === 'feed' ? '搜索钱包、代币、协议、合约、哈希' : '搜索名称或地址'}" value="${esc(p === 'feed' ? f.q : search)}"></div>`
+  const query = `<div class="search">${icon('search')}<input type="search" id="search" aria-label="${esc(t('search'))}" placeholder="${esc(p === 'feed' ? t('searchFeedPh') : t('searchWalletPh'))}" value="${esc(p === 'feed' ? f.q : search)}"></div>`
   const pickedKinds = f.kind ? f.kind.split(',').filter(Boolean) : []
   const kindLabel = !pickedKinds.length
-    ? '交易类型'
+    ? t('txTypes')
     : pickedKinds.length === 1
-      ? actions[pickedKinds[0]] || pickedKinds[0]
-      : `类型 (${pickedKinds.length})`
+      ? actionLabel(pickedKinds[0])
+      : t('typesCount', { n: pickedKinds.length })
   const usdLabel =
     +f.min > 0 && +f.max > 0
       ? `${compactUsd(f.min)}–${compactUsd(f.max)}`
@@ -327,36 +373,37 @@ function tools() {
         ? `≥ ${compactUsd(f.min)}`
         : +f.max > 0
           ? `≤ ${compactUsd(f.max)}`
-          : '金额 · USD'
+          : t('amountUsd')
   const mcParts = []
   if (+f.minMc > 0 && +f.maxMc > 0) mcParts.push(`MC ${compactUsd(f.minMc)}–${compactUsd(f.maxMc)}`)
   else if (+f.minMc > 0) mcParts.push(`MC ≥ ${compactUsd(f.minMc)}`)
   else if (+f.maxMc > 0) mcParts.push(`MC ≤ ${compactUsd(f.maxMc)}`)
-  if (+f.maxAge > 0) mcParts.push(+f.maxAge >= 24 ? `≤ ${Math.round(+f.maxAge / 24)}天` : `≤ ${f.maxAge}h`)
-  const mcLabel = mcParts.length ? mcParts.join(' · ') : 'MC / 币龄'
+  if (+f.maxAge > 0) mcParts.push(+f.maxAge >= 24 ? `≤ ${Math.round(+f.maxAge / 24)}${t('dayUnit')}` : `≤ ${f.maxAge}${t('hourUnit')}`)
+  const mcLabel = mcParts.length ? mcParts.join(' · ') : t('mcAge')
   const allTab = !f.kind && f.newTrades !== '1' && f.multiBuys !== '1'
   $('#tools').innerHTML =
     p === 'feed'
-      ? `<div class="bar">${query}${select('chain', f.chain, networks, '所有网络')}${btn('txtypes', '', kindLabel, pickedKinds.length ? 'chosen' : '')}${btn('filter', 'filter', usdLabel, +f.min > 0 || +f.max > 0 ? 'chosen' : '')}${btn('mcfilter', '', mcLabel, mcParts.length ? 'chosen' : '')}${small('save', 'save', '保存筛选')}</div>
+      ? `<div class="bar">${query}${select('chain', f.chain, networks, t('allNetworks'))}${btn('txtypes', '', kindLabel, pickedKinds.length ? 'chosen' : '')}${btn('filter', 'filter', usdLabel, +f.min > 0 || +f.max > 0 ? 'chosen' : '')}${btn('mcfilter', '', mcLabel, mcParts.length ? 'chosen' : '')}${small('save', 'save', t('saveFilter'))}</div>
     <div class="tabs">
-      ${btn('quick', '', '全部动态', allTab ? 'active' : '', '', 'all')}
-      ${btn('quick', 'rocket', '新开仓', f.newTrades === '1' ? 'active' : '', '钱包首次买入某代币', 'newTrades')}
-      ${btn('quick', 'flame', '多钱包共振', f.multiBuys === '1' ? 'active' : '', '24h 内 ≥ 2 个关注钱包买入同一代币', 'multiBuys')}
-      ${btn('quick', '', '交易 Swap', f.kind === SWAP_KINDS ? 'active' : '', '仅看买入、卖出与兑换', 'swap')}
-      ${btn('quick', '', 'DeFi 借贷/质押', f.kind === DEFI_KINDS ? 'active' : '', '借贷、存取、质押、加撤池、分红与跨链', 'defi')}
-      ${btn('quick', '', '转入/转出', f.kind === TRANSFER_KINDS ? 'active' : '', '', 'transfer')}
-      ${btn('quick', '', '授权', f.kind === AUTH_KINDS ? 'active' : '', '', 'auth')}
+      ${btn('quick', '', t('allFeed'), allTab ? 'active' : '', '', 'all')}
+      ${btn('quick', 'rocket', t('newTrades'), f.newTrades === '1' ? 'active' : '', t('newTradesTip'), 'newTrades')}
+      ${btn('quick', 'flame', t('multiBuys'), f.multiBuys === '1' ? 'active' : '', t('multiBuysTip'), 'multiBuys')}
+      ${btn('quick', '', t('swapTab'), f.kind === SWAP_KINDS ? 'active' : '', t('swapTabTip'), 'swap')}
+      ${btn('quick', '', t('defiTab'), f.kind === DEFI_KINDS ? 'active' : '', t('defiTabTip'), 'defi')}
+      ${btn('quick', '', t('transferTab'), f.kind === TRANSFER_KINDS ? 'active' : '', '', 'transfer')}
+      ${btn('quick', '', t('authTab'), f.kind === AUTH_KINDS ? 'active' : '', '', 'auth')}
       <span class="grow"></span>
-      ${btn('spam', 'shield', f.hideSpam === '1' ? '已屏蔽垃圾/粉尘' : '显示全部含垃圾', f.hideSpam === '1' ? 'spamOn' : 'spamOff', '切换是否自动隐藏仿冒代币、< $1 粉尘与无估值垃圾空投')}
-      ${hasActiveFilter(f) ? btn('reset', '', '重置', 'bare') : ''}
+      ${btn('spam', 'shield', f.hideSpam === '1' ? t('spamHidden') : t('spamShown'), f.hideSpam === '1' ? 'spamOn' : 'spamOff', t('spamToggleTip'))}
+      ${hasActiveFilter(f) ? btn('reset', '', t('reset'), 'bare') : ''}
     </div>
-    ${f.group || f.address ? `<div class="chips">${btn('reset', 'close', f.group || short(f.address), 'chosen')}</div>` : ''}`
+    ${f.group || f.address ? `<div class="chips">${btn('reset', 'close', (f.group && examples() ? translateDemoGroup(f.group) : f.group) || short(f.address), 'chosen')}</div>` : ''}`
       : p === 'wallet'
-        ? `<div class="bar">${query}${groupSelect(group)}${btn('import', 'import', '批量导入')}</div><div id="bulk"></div>`
+        ? `<div class="bar">${query}${groupSelect(group)}${btn('import', 'import', t('batchImport'))}</div><div id="bulk"></div>`
         : ''
 }
 function identity(w) {
-  return `<div class="identity">${avatar(w.address)}<div><strong>${esc(w.label || short(w.address))}</strong><small>${esc(w.group || '未分组')}</small></div></div>`
+  const grpText = w.group ? (examples() ? translateDemoGroup(w.group) : w.group) : t('ungrouped')
+  return `<div class="identity">${avatar(w.address)}<div><strong>${esc(w.label || short(w.address))}</strong><small>${esc(grpText)}</small></div></div>`
 }
 function amount(l, chain) {
   const n = Math.abs(Number(l.amount))
@@ -366,19 +413,19 @@ function amount(l, chain) {
       ? n.toExponential(3)
       : fmt(n)
   const spoof = isSpoofToken(chain, l.id, l.symbol)
-  return `<span class="leg" title="${esc(l.amount + ' ' + l.id)}">${tokenIcon(chain, l.id, l.symbol)}${esc(val)} <b>${esc(l.symbol)}</b>${spoof ? '<em class="spoofTag" title="合约地址与官方代币不符，疑似仿冒或空投钓鱼代币">非官方</em>' : ''}</span>`
+  return `<span class="leg" title="${esc(l.amount + ' ' + l.id)}">${tokenIcon(chain, l.id, l.symbol)}${esc(val)} <b>${esc(l.symbol)}</b>${spoof ? `<em class="spoofTag" title="${esc(t('spoofTip'))}">${esc(t('spoofTag'))}</em>` : ''}</span>`
 }
 function estimate(e) {
-  if (e.pricePending) return '估值中…'
-  if (e.usd == null) return '暂无估值'
+  if (e.pricePending) return t('pricing')
+  if (e.usd == null) return t('noPrice')
   const p = e.pricePool
   const warning =
     p && (p.liquidity < 10000 || e.usd > p.liquidity * 0.05)
-      ? ' · 流动性有限'
+      ? t('lowLiquidity')
       : p?.quiet
-        ? ' · 近 5 分钟无成交额'
+        ? t('no5mVol')
         : ''
-  return '约 ' + usd(e.usd) + (p ? ' · ' + esc(e.priceSource) + warning : '')
+  return t('approx') + usd(e.usd) + (p ? ' · ' + esc(e.priceSource) + warning : '')
 }
 function timeline() {
   const byWallet = new Map()
@@ -389,11 +436,12 @@ function timeline() {
   return [...byWallet.values()]
     .map((indices) => {
       const w = rows[indices[0]]
+      const grpLabel = w.group ? (examples() ? translateDemoGroup(w.group) : w.group) : ''
       return (
         `<section class="thread"><div class="who">${avatar(w.address)}
-      <div><button class="bare" data-act="history" data-v="${esc(w.address)}" title="只看这个钱包">${esc(w.label || short(w.address))}</button>
-      <div class="line">${addr(w.address)}${small('copy', 'copy', '复制钱包地址', w.address)}</div></div>
-      ${w.group ? btn('group', 'folder', w.group, 'bucket', '查看分组 · ' + w.group, w.group) : ''}</div>` +
+      <div><button class="bare" data-act="history" data-v="${esc(w.address)}" title="${esc(t('onlyThisWallet'))}">${esc(w.label || short(w.address))}</button>
+      <div class="line">${addr(w.address)}${small('copy', 'copy', t('copyWalletAddr'), w.address)}</div></div>
+      ${w.group ? btn('group', 'folder', grpLabel, 'bucket', t('viewGroup', { g: grpLabel }), w.group) : ''}</div>` +
         indices
           .map((i) => {
             const e = rows[i]
@@ -402,47 +450,47 @@ function timeline() {
             const peerName = e.peerLabel || short(e.peer)
             const peerAction =
               e.kind === 'in' || e.kind === 'claim' || e.kind === 'withdraw' || e.kind === 'borrow' || e.kind === 'unstake'
-                ? '来自'
+                ? t('peerFrom')
                 : e.kind === 'out' || e.kind === 'deposit' || e.kind === 'repay' || e.kind === 'stake'
-                  ? '转至'
+                  ? t('peerTo')
                   : e.peerLabel
-                    ? '经由'
-                    : '交互'
+                    ? t('peerVia')
+                    : t('peerInteract')
             const peer = auth
-              ? `<span class="peer" title="${esc(token.id)}">代币合约 <b class="mono">${esc(token.id)}</b></span>`
+              ? `<span class="peer" title="${esc(token.id)}">${esc(t('tokenContract'))} <b class="mono">${esc(token.id)}</b></span>`
               : e.peer
-                ? `<span class="peer" title="${esc(e.peer)}">${peerAction} <b class="${e.peerLabel ? 'peerTag' : ''}">${esc(peerName)}</b></span>`
+                ? `<span class="peer" title="${esc(e.peer)}">${esc(peerAction)} <b class="${e.peerLabel ? 'peerTag' : ''}">${esc(peerName)}</b></span>`
                 : ''
             const primary = primaryTokenLeg(e)
             const charts = !auth && primary ? tokenChartUrls(e.chain, primary.id) : null
             const extHtml = charts
-              ? `<span class="extLinks">${charts.gmgn ? `<a href="${charts.gmgn}" target="_blank" rel="noreferrer" data-ext="1" title="在 GMGN 查看行情与聪明钱">GMGN</a>` : ''}<a href="${charts.dexscreener}" target="_blank" rel="noreferrer" data-ext="1" title="在 DexScreener 查看 K 线与池子">DexS</a></span>`
+              ? `<span class="extLinks">${charts.gmgn ? `<a href="${charts.gmgn}" target="_blank" rel="noreferrer" data-ext="1" title="${esc(t('gmgnTip'))}">GMGN</a>` : ''}<a href="${charts.dexscreener}" target="_blank" rel="noreferrer" data-ext="1" title="${esc(t('dexsTip'))}">DexS</a></span>`
               : ''
             const mcText = e.mc ? ` · <span class="mcTag">MC ${compactUsd(e.mc)}</span>` : ''
             const ageText = e.tokenCreated
-              ? ` · <span class="ageTag">币龄 ${tokenAge(e.tokenCreated, e.time)}</span>`
+              ? ` · <span class="ageTag">${esc(t('ageLabel', { v: tokenAge(e.tokenCreated, e.time) }))}</span>`
               : ''
             const signalHtml =
               (e.watchHit
-                ? '<em class="signalTag watchHit" title="命中该钱包的「指定链 + 代币/合约」专项监控规则">专项监控</em>'
+                ? `<em class="signalTag watchHit" title="${esc(t('watchHitTip'))}">${esc(t('watchHit'))}</em>`
                 : '') +
               (e.firstBuy
-                ? '<em class="signalTag firstBuy" title="该钱包首次买入此代币">🚀 首买</em>'
+                ? `<em class="signalTag firstBuy" title="${esc(t('firstBuyTip'))}">🚀 ${esc(t('firstBuy'))}</em>`
                 : '') +
               (e.multiBuys >= 2
-                ? `<em class="signalTag multiBuy" title="24 小时内有 ${e.multiBuys} 个关注钱包买入此代币">🔥 ${e.multiBuys}钱包共振</em>`
+                ? `<em class="signalTag multiBuy" title="${esc(t('multiBuyTip', { n: e.multiBuys }))}">🔥 ${esc(t('multiBuyTag', { n: e.multiBuys }))}</em>`
                 : '')
             return `<button class="entry" data-act="detail" data-v="${i}">
-          <span class="badge ${e.kind}">${icon(e.kind, 14)}${actions[e.kind] || e.kind}</span>
+          <span class="badge ${e.kind}">${icon(e.kind, 14)}${esc(actionLabel(e.kind))}</span>
           <span class="trade"><span class="legs">${
             auth
-              ? `<span class="leg allowance">${tokenIcon(e.chain, token.id, token.symbol)}${e.unlimited ? '无限额度' : esc(token.amount)} <b>${esc(token.symbol)}</b>${isSpoofToken(e.chain, token.id, token.symbol) ? '<em class="spoofTag" title="合约地址与官方代币不符，疑似仿冒代币">非官方</em>' : ''}</span>`
+              ? `<span class="leg allowance">${tokenIcon(e.chain, token.id, token.symbol)}${e.unlimited ? esc(t('unlimited')) : esc(token.amount)} <b>${esc(token.symbol)}</b>${isSpoofToken(e.chain, token.id, token.symbol) ? `<em class="spoofTag" title="${esc(t('spoofTip'))}">${esc(t('spoofTag'))}</em>` : ''}</span>`
               : e.legs
                   .slice(0, 2)
                   .map((l) => amount(l, e.chain))
                   .join(e.kind === 'multi' ? ' · ' : icon('arrow', 15))
           }${e.legs.length > 2 ? ' +' + (e.legs.length - 2) : ''}${signalHtml}${peer}</span>
-          <small>${auth ? `授权对象 ${e.peerLabel ? '<b class="proto">' + esc(e.peerLabel) + '</b> · ' : ''}<span class="mono spender">${esc(e.peer)}</span>` : estimate(e) + (e.protocol ? ' · <b class="proto">' + esc(e.protocol) + '</b>' : '') + mcText + ageText}${e.early ? ' · 入块快讯' : ''}${extHtml}</small></span>
+          <small>${auth ? `${esc(t('spenderLabel'))}${e.peerLabel ? '<b class="proto">' + esc(e.peerLabel) + '</b> · ' : ''}<span class="mono spender">${esc(e.peer)}</span>` : estimate(e) + (e.protocol ? ' · <b class="proto">' + esc(e.protocol) + '</b>' : '') + mcText + ageText}${e.early ? esc(t('earlyBlock')) : ''}${extHtml}</small></span>
           <span class="stamp"><time data-time="${e.time}">${ago(e.time)}</time><small>${time(e.time)}</small></span>
           <span class="network" title="${networks[e.chain][0]}" aria-label="${networks[e.chain][0]}">${chainLogo(e.chain)}</span></button>`
           })
@@ -455,21 +503,21 @@ function timeline() {
 function feed() {
   const empty =
     wallets.length || examples()
-      ? '<h2>暂时没有符合条件的动态</h2><p>记录监控开始后的资产变化与授权。可调整筛选，或查看网络状态。</p>' +
-        btn('status', 'network', '网络状态')
-      : '<h2>开始监控钱包</h2><p>添加公开地址，或导入 Cielo 的 CSV 文件。</p>' +
-        btn('import', 'import', '批量导入') +
-        btn('demo', '', '查看示例', 'bare')
+      ? `<h2>${esc(t('noMatchingFeed'))}</h2><p>${esc(t('noMatchingFeedDesc'))}</p>` +
+        btn('status', 'network', t('networkStatus'))
+      : `<h2>${esc(t('startMonitoring'))}</h2><p>${esc(t('startMonitoringDesc'))}</p>` +
+        btn('import', 'import', t('batchImport')) +
+        btn('demo', '', t('viewDemo'), 'bare')
   $('#view').innerHTML = rows.length
     ? timeline() +
-      (more ? btn('more', '', '加载更多', 'load') : '') +
-      '<p class="footnote">买卖与兑换按资产净变化推断 · 美元估值按单边计算，查价完成后自动更新 · 授权额度不计入交易金额</p>'
+      (more ? btn('more', '', t('loadMore'), 'load') : '') +
+      `<p class="footnote">${esc(t('feedFootnote'))}</p>`
     : '<div class="empty">' + empty + '</div>'
 }
 function bulk() {
   if (!$('#bulk')) return
   $('#bulk').innerHTML = selected.size
-    ? `<div class="line">已选 ${selected.size} 项 ${btn('move', 'folder', '分组')}${btn('setChains', 'network', '定制网络')}${profiles.length ? btn('bulkProfile', 'bell', '套用模板') : ''}${btn('pauseMany', '', '暂停')}${btn('resumeMany', '', '恢复')}${btn('deleteMany', 'trash', '删除', 'danger')}</div>`
+    ? `<div class="line">${esc(t('selectedCount', { n: selected.size }))} ${btn('move', 'folder', t('group'))}${btn('setChains', 'network', t('customChains'))}${profiles.length ? btn('bulkProfile', 'bell', t('applyProfile')) : ''}${btn('pauseMany', '', t('pause'))}${btn('resumeMany', '', t('resume'))}${btn('deleteMany', 'trash', t('delete'), 'danger')}</div>`
     : ''
 }
 function formatWalletMonitor(w) {
@@ -478,23 +526,23 @@ function formatWalletMonitor(w) {
     chainType(w.address) === 'sol'
       ? 'Solana'
       : !w.chains?.length
-        ? '全部 EVM'
+        ? t('allEvm')
         : w.chains.map((c) => networks[c]?.[0] || c).join(' · ')
   const prof = p.profileId ? profiles.find((x) => x.id === p.profileId) : null
   const tags = []
   if (prof) tags.push(`<span class="mTag prof">${esc(prof.name)}</span>`)
-  if (p.kinds.length) tags.push(`<span class="mTag">${p.kinds.length} 类行为</span>`)
+  if (p.kinds.length) tags.push(`<span class="mTag">${esc(t('kindsCount', { n: p.kinds.length }))}</span>`)
   if (p.minUsd > 0) tags.push(`<span class="mTag">≥ ${compactUsd(p.minUsd)}</span>`)
-  if (p.newTradeOnly) tags.push('<span class="mTag">仅首买</span>')
-  if (p.tokenFilter && p.tokens.length) tags.push(`<span class="mTag">限 ${p.tokens.length} 币</span>`)
+  if (p.newTradeOnly) tags.push(`<span class="mTag">${esc(t('firstBuyOnly'))}</span>`)
+  if (p.tokenFilter && p.tokens.length) tags.push(`<span class="mTag">${esc(t('limitTokens', { n: p.tokens.length }))}</span>`)
   for (const r of p.chainRules || []) {
     const cn = networks[r.chain]?.[0] || r.chain
-    const tgt = r.targets.length === 1 ? (r.targets[0].length > 14 ? short(r.targets[0]) : r.targets[0]) : r.targets.length + '目标'
-    tags.push(`<span class="mTag watch">${esc(cn + ': ' + (r.only ? '仅 ' : '') + tgt)}</span>`)
+    const tgt = r.targets.length === 1 ? (r.targets[0].length > 14 ? short(r.targets[0]) : r.targets[0]) : t('targetsCount', { n: r.targets.length })
+    tags.push(`<span class="mTag watch">${esc(cn + ': ' + (r.only ? t('onlyPrefix') : '') + tgt)}</span>`)
   }
-  if (p.filterFeed) tags.push('<span class="mTag">过滤Feed</span>')
-  if (!p.inApp) tags.push('<span class="mTag muted">关弹窗</span>')
-  if (!p.tg) tags.push('<span class="mTag muted">关TG</span>')
+  if (p.filterFeed) tags.push(`<span class="mTag">${esc(t('filterFeedTag'))}</span>`)
+  if (!p.inApp) tags.push(`<span class="mTag muted">${esc(t('toastOff'))}</span>`)
+  if (!p.tg) tags.push(`<span class="mTag muted">${esc(t('tgOff'))}</span>`)
   return `<div class="monitorCol"><span class="chainSummary ${w.chains?.length ? 'custom' : ''}">${esc(chainText)}</span>${tags.length ? `<div class="mTags">${tags.join('')}</div>` : ''}</div>`
 }
 function walletView() {
@@ -505,22 +553,22 @@ function walletView() {
   )
   const counts = new Map(stats.map((s) => [s.address, s]))
   $('#view').innerHTML = filtered.length
-    ? `<div class="sheet"><div class="wrow head"><input type="checkbox" id="all" aria-label="全选" ${filtered.every((w) => selected.has(w.address)) ? 'checked' : ''}><span>名称 / 分组</span><span>地址</span><span>定制监控</span><span>24h</span><span>状态</span><span></span></div>` +
+    ? `<div class="sheet"><div class="wrow head"><input type="checkbox" id="all" aria-label="${esc(t('selectAll'))}" ${filtered.every((w) => selected.has(w.address)) ? 'checked' : ''}><span>${esc(t('colNameGroup'))}</span><span>${esc(t('colAddress'))}</span><span>${esc(t('colMonitor'))}</span><span>24h</span><span>${esc(t('colStatus'))}</span><span></span></div>` +
       filtered
         .map(
           (
             w,
-          ) => `<div class="wrow"><input type="checkbox" name="pick" aria-label="选择钱包" value="${w.address}" ${selected.has(w.address) ? 'checked' : ''}>
+          ) => `<div class="wrow"><input type="checkbox" name="pick" aria-label="${esc(t('selectWallet'))}" value="${w.address}" ${selected.has(w.address) ? 'checked' : ''}>
     <button class="bare" data-act="history" data-v="${w.address}">${identity(w)}</button>
-    <div class="line">${chainType(w.address) === 'sol' ? 'SOL' : 'EVM'} ${addr(w.address)}${small('copy', 'copy', '复制地址', w.address)}</div>
+    <div class="line">${chainType(w.address) === 'sol' ? 'SOL' : 'EVM'} ${addr(w.address)}${small('copy', 'copy', t('copyAddress'), w.address)}</div>
     ${formatWalletMonitor(w)}
-    <span>${counts.get(w.address)?.n || 0}</span><span class="badge ${w.paused ? '' : 'buy'}">${w.paused ? '已暂停' : '启用'}</span>
-    <div class="line">${small('edit', 'edit', '定制监控 / 编辑钱包', w.address)}${small('toggle', w.paused ? 'play' : 'pause', w.paused ? '恢复' : '暂停', w.address)}${small('delete', 'trash', '删除', w.address)}</div></div>`,
+    <span>${counts.get(w.address)?.n || 0}</span><span class="badge ${w.paused ? '' : 'buy'}">${esc(w.paused ? t('pausedStatus') : t('activeStatus'))}</span>
+    <div class="line">${small('edit', 'edit', t('editMonitorWallet'), w.address)}${small('toggle', w.paused ? 'play' : 'pause', w.paused ? t('resume') : t('pause'), w.address)}${small('delete', 'trash', t('delete'), w.address)}</div></div>`,
         )
         .join('') +
       '</div>'
-    : '<div class="empty"><h2>没有找到钱包</h2><p>这里会展示团队共享的钱包和分组。</p>' +
-      btn('add', 'plus', '添加钱包', 'primary') +
+    : `<div class="empty"><h2>${esc(t('noWalletsFound'))}</h2><p>${esc(t('noWalletsDesc'))}</p>` +
+      btn('add', 'plus', t('addWallet'), 'primary') +
       '</div>'
   bulk()
 }
@@ -531,14 +579,14 @@ function ruleView() {
           (
             r,
           ) => `<div class="rule"><span class="tile">${icon('bell', 21)}</span><div class="grow"><strong>${esc(r.name)}</strong>
-    <small>${esc([r.group || '所有分组', r.address && short(r.address), networks[r.chain]?.[0] || '所有网络', actions[r.kind] || '全部类型', r.token, +r.min ? '≥ ' + usd(+r.min) : '不限金额'].filter(Boolean).join(' · '))}</small></div>
-    ${btn('switch', '', r.enabled ? '已启用' : '已停用', r.enabled ? 'chosen' : '', '切换规则', r.id)}${small('editRule', 'edit', '修改规则', r.id)}${small('deleteRule', 'trash', '删除规则', r.id)}</div>`,
+    <small>${esc([r.group || t('allGroups'), r.address && short(r.address), networks[r.chain]?.[0] || t('allNetworks'), r.kind ? actionLabel(r.kind) : t('allTypes'), r.token, +r.min ? '≥ ' + usd(+r.min) : t('noAmountLimit')].filter(Boolean).join(' · '))}</small></div>
+    ${btn('switch', '', r.enabled ? t('enabled') : t('disabled'), r.enabled ? 'chosen' : '', t('toggleRule'), r.id)}${small('editRule', 'edit', t('editRule'), r.id)}${small('deleteRule', 'trash', t('deleteRule'), r.id)}</div>`,
         )
         .join('')
     : '<div class="empty"><span class="tile">' +
       icon('send', 24) +
-      '</span><h2>设置 Telegram 提醒</h2><p>独立于网页筛选。只推送符合已启用规则的动态。</p>' +
-      btn('newrule', 'plus', '新建规则', 'primary') +
+      `</span><h2>${esc(t('setupTgTitle'))}</h2><p>${esc(t('setupTgDesc'))}</p>` +
+      btn('newrule', 'plus', t('newRule'), 'primary') +
       '</div>'
 }
 let loaded = false
@@ -637,11 +685,11 @@ async function current() {
   if (dialog.open && $('#healthPanel')) $('#healthPanel').innerHTML = healthPanel()
   if (page() === 'bell') top()
 }
-function modal(title, content, submit, go = '保存', wide = false) {
+function modal(title, content, submit, go = t('save'), wide = false) {
   delete dialog.dataset.pending
   dialog.classList.toggle('wide', !!wide)
-  dialog.innerHTML = `<form><div class="line"><h2 class="grow">${esc(title)}</h2>${small('close', 'close', '关闭')}</div>${content}
-    <p id="error"></p>${submit ? `<div class="end">${btn('close', '', '取消')}<button type="submit" class="primary">${go}</button></div>` : ''}</form>`
+  dialog.innerHTML = `<form><div class="line"><h2 class="grow">${esc(title)}</h2>${small('close', 'close', t('close'))}</div>${content}
+    <p id="error"></p>${submit ? `<div class="end">${btn('close', '', t('cancel'))}<button type="submit" class="primary">${esc(go)}</button></div>` : ''}</form>`
   if (!dialog.open) dialog.showModal()
   const form = dialog.querySelector('form')
   form.onsubmit = async (e) => {
@@ -666,13 +714,14 @@ const write = async (op, data) => {
     group = ''
     filters = blank()
   }
-  if (op === 'add') toast(`新增 ${r.count} 个钱包，跳过 ${data.rows.length - r.count} 个重复地址`)
-  else toast('已保存')
+  if (op === 'add')
+    toast(t('addedWalletsToast', { added: r.count, skipped: data.rows.length - r.count }))
+  else toast(t('saved'))
   selected.clear()
   await config()
 }
 const groupField = (value = '') =>
-  field('group', '分组', value, '选择已有分组或输入新名称', 'list="list" maxlength="40"') +
+  field('group', t('groupLabel'), value, t('groupPh'), 'list="list" maxlength="40"') +
   '<datalist id="list">' +
   [...new Set(wallets.map((w) => w.group).filter(Boolean))]
     .map((g) => `<option value="${esc(g)}"></option>`)
@@ -680,8 +729,8 @@ const groupField = (value = '') =>
   '</datalist>'
 function chainPickerHtml(selectedChains = []) {
   const custom = selectedChains.length > 0
-  return `<fieldset class="chainBox"><legend>监控网络（仅 EVM 地址生效）</legend>
-    <label class="check"><input type="checkbox" name="allChains" value="1" ${custom ? '' : 'checked'}>监控全部已启用 EVM 网络（默认）</label>
+  return `<fieldset class="chainBox"><legend>${esc(t('monitoredNetworksEvm'))}</legend>
+    <label class="check"><input type="checkbox" name="allChains" value="1" ${custom ? '' : 'checked'}>${esc(t('monitorAllEvmDefault'))}</label>
     <div class="chainGrid" ${custom ? '' : 'hidden'}>${evmChains
       .map(
         (c) =>
@@ -698,8 +747,8 @@ function bindChainPicker(form, addrInput) {
   const sync = () => {
     grid.hidden = allCb.checked
     if (addrInput) {
-      const t = chainType(addrInput.value.trim())
-      box.hidden = t === 'sol'
+      const tType = chainType(addrInput.value.trim())
+      box.hidden = tType === 'sol'
     }
   }
   allCb.onchange = sync
@@ -711,7 +760,7 @@ function readPickedChains(form, address) {
   const allCb = form.querySelector('[name=allChains]')
   if (!allCb || allCb.checked) return []
   const picked = [...form.querySelectorAll('input[name="chains"]:checked')].map((el) => el.value)
-  if (!picked.length) throw Error('请至少选择一个要监控的网络')
+  if (!picked.length) throw Error(t('pickAtLeastOneChain'))
   return picked
 }
 function edit(w) {
@@ -720,7 +769,7 @@ function edit(w) {
   const initChains = w?.chains || []
   const allActionKeys = Object.keys(actions)
   const renderProfileOpts = (selectedId) =>
-    `<option value="">自定义配置（不绑定模板）</option>` +
+    `<option value="">${esc(t('customNoProfile'))}</option>` +
     profiles
       .map(
         (p) =>
@@ -728,79 +777,79 @@ function edit(w) {
       )
       .join('')
   modal(
-    w ? '编辑钱包与定制监控' : '添加钱包',
+    w ? t('editWalletModalTitle') : t('addWalletModalTitle'),
     (!w
-      ? `<div class="line"><span class="grow">只需公开地址，无需连接钱包</span>${btn('import', 'import', '批量导入', 'bare')}</div>`
+      ? `<div class="line"><span class="grow">${esc(t('publicAddrOnlyHint'))}</span>${btn('import', 'import', t('batchImport'), 'bare')}</div>`
       : '') +
       `<section class="modalSection">
-        <div class="secHead"><strong>钱包信息</strong></div>
+        <div class="secHead"><strong>${esc(t('walletInfo'))}</strong></div>
         ${field(
           'address',
-          '钱包地址',
+          t('walletAddress'),
           w?.address,
-          '0x… 或 Solana 地址',
+          t('walletAddrPh'),
           w ? 'readonly' : 'required maxlength="44"',
         )}
         <div class="twoCol">
-          ${field('label', '名称', w?.label, '可选', 'maxlength="64"')}
+          ${field('label', t('nameLabel'), w?.label, t('optional'), 'maxlength="64"')}
           ${groupField(w?.group ?? (examples() ? '' : page() === 'wallet' ? group : filters.group))}
         </div>
       </section>
       <section class="modalSection">
-        <div class="secHead"><strong>监控模板 <em class="newPill">NEW</em></strong><small>复用已保存的配置，或在下方按需自定义</small></div>
+        <div class="secHead"><strong>${esc(t('alertProfile'))} <em class="newPill">NEW</em></strong><small>${esc(t('alertProfileDesc'))}</small></div>
         <div class="line profileBar">
-          <select name="profileId" class="grow" aria-label="选择监控模板">${renderProfileOpts(initPrefs.profileId)}</select>
-          <button type="button" id="saveProfToggle" class="subBtn">存为模板</button>
-          <button type="button" id="delProfBtn" class="bare danger" ${initPrefs.profileId ? '' : 'hidden'}>删除</button>
+          <select name="profileId" class="grow" aria-label="${esc(t('selectProfile'))}">${renderProfileOpts(initPrefs.profileId)}</select>
+          <button type="button" id="saveProfToggle" class="subBtn">${esc(t('saveAsProfile'))}</button>
+          <button type="button" id="delProfBtn" class="bare danger" ${initPrefs.profileId ? '' : 'hidden'}>${esc(t('delete'))}</button>
         </div>
         <div id="newProfRow" class="line" hidden>
-          <input type="text" name="newProfileName" placeholder="模板名称，如：大额聪明钱" maxlength="40" class="grow">
-          <button type="button" id="saveProfConfirm" class="primary">保存模板</button>
+          <input type="text" name="newProfileName" placeholder="${esc(t('profileNamePh'))}" maxlength="40" class="grow">
+          <button type="button" id="saveProfConfirm" class="primary">${esc(t('saveProfile'))}</button>
         </div>
       </section>
       <section class="modalSection">
-        <div class="secHead"><strong>接收提醒与显示渠道</strong></div>
+        <div class="secHead"><strong>${esc(t('alertChannels'))}</strong></div>
         <div class="switchList">
           <label class="switchCard">
-            <div><b>应用内交易提醒</b><small>命中下方过滤条件时，在任意页面弹出交易提示并响铃</small></div>
+            <div><b>${esc(t('inAppTradeAlerts'))}</b><small>${esc(t('inAppTradeAlertsDesc'))}</small></div>
             <input type="checkbox" class="toggle" name="inApp" value="1" ${initPrefs.inApp ? 'checked' : ''}>
           </label>
           <label class="switchCard">
-            <div><b>Telegram 推送</b><small>${tg.enabled ? '允许该钱包命中规则时推送到 Telegram' : '服务端未配置 Telegram，配置后自动生效'}</small></div>
+            <div><b>${esc(t('tgPush'))}</b><small>${esc(tg.enabled ? t('tgPushDescOn') : t('tgPushDescOff'))}</small></div>
             <input type="checkbox" class="toggle" name="tg" value="1" ${initPrefs.tg ? 'checked' : ''}>
           </label>
           <label class="switchCard">
-            <div><b>同步过滤实时动态（Feed）</b><small>开启后，不满足下方过滤条件的动态也会从实时动态流隐藏</small></div>
+            <div><b>${esc(t('syncFilterFeed'))}</b><small>${esc(t('syncFilterFeedDesc'))}</small></div>
             <input type="checkbox" class="toggle" name="filterFeed" value="1" ${initPrefs.filterFeed ? 'checked' : ''}>
           </label>
         </div>
       </section>
       <section class="modalSection">
-        <div class="secHead"><strong>监控与提醒过滤</strong><button type="button" id="resetWalletPrefs" class="bare linkBtn">恢复默认</button></div>
+        <div class="secHead"><strong>${esc(t('monitorFilterSec'))}</strong><button type="button" id="resetWalletPrefs" class="bare linkBtn">${esc(t('resetDefault'))}</button></div>
         <details class="filterBox" id="walletKindsBox">
-          <summary><div class="grow"><b>交易类型过滤</b><small>指定哪些链上行为触发提醒</small></div><span class="sumCount" id="wKindsCount"></span></summary>
+          <summary><div class="grow"><b>${esc(t('txTypeFilter'))}</b><small>${esc(t('txTypeFilterDesc'))}</small></div><span class="sumCount" id="wKindsCount"></span></summary>
           <div class="chipPreview" id="wKindsPreview"></div>
           <div class="filterBody">
             <div class="line limits">
-              <button type="button" data-wkinds="">全选</button>
-              <button type="button" data-wkinds="${SWAP_KINDS}">仅 Swap</button>
-              <button type="button" data-wkinds="${DEFI_KINDS}">DeFi 借贷/质押</button>
-              <button type="button" data-wkinds="${TRANSFER_KINDS}">转账</button>
-              <button type="button" data-wkinds="${AUTH_KINDS}">授权</button>
+              <button type="button" data-wkinds="">${esc(t('selectAllBtn'))}</button>
+              <button type="button" data-wkinds="${SWAP_KINDS}">${esc(t('swapOnly'))}</button>
+              <button type="button" data-wkinds="${DEFI_KINDS}">${esc(t('defiTab'))}</button>
+              <button type="button" data-wkinds="${TRANSFER_KINDS}">${esc(t('transfers'))}</button>
+              <button type="button" data-wkinds="${AUTH_KINDS}">${esc(t('approvals'))}</button>
             </div>
             <div class="kindGrid">${allActionKeys
               .map(
                 (k) =>
-                  `<label class="check kindOpt"><input type="checkbox" name="wkinds" value="${k}" ${!initPrefs.kinds.length || initPrefs.kinds.includes(k) ? 'checked' : ''}><span class="badge ${k}">${esc(actions[k])}</span></label>`,
+                  `<label class="check kindOpt"><input type="checkbox" name="wkinds" value="${k}" ${!initPrefs.kinds.length || initPrefs.kinds.includes(k) ? 'checked' : ''}><span class="badge ${k}">${esc(actionLabel(k))}</span></label>`,
               )
               .join('')}</div>
           </div>
         </details>
         <details class="filterBox chainBox" id="walletChainsBox" ${isSol ? 'hidden' : ''}>
-          <summary><div class="grow"><b>监控链选择（EVM）</b><small>限定该地址监控与提醒的链</small></div><span class="sumCount" id="wChainsCount"></span></summary>
+          <summary><div class="grow"><b>${esc(t('evmChainSelect'))}</b><small>${esc(t('evmChainSelectDesc'))}</small></div><span class="sumCount" id="wChainsCount"></span></summary>
           <div class="chipPreview" id="wChainsPreview"></div>
           <div class="filterBody">
-            <label class="check"><input type="checkbox" name="allChains" value="1" ${initChains.length ? '' : 'checked'}>监控全部已启用 EVM 网络（默认）</label>
+            <label class="check"><input type="checkbox" name="allChains" value="1" ${initChains.length ? '' : 'checked'}>${esc(t('monitorAllEvmDefault'))}</label>
             <div class="chainGrid" ${initChains.length ? '' : 'hidden'}>${evmChains
               .map(
                 (c) =>
@@ -810,43 +859,43 @@ function edit(w) {
           </div>
         </details>
         <div class="filterRow">
-          <div class="grow"><b>最低金额门槛（Min. USD）</b><small>忽略低于该美元估值的动态</small></div>
+          <div class="grow"><b>${esc(t('minUsdTitle'))}</b><small>${esc(t('minUsdDesc'))}</small></div>
           <div class="usdInput"><span>$</span><input type="number" name="minUsd" min="0" step="any" placeholder="0.00" value="${initPrefs.minUsd || ''}"></div>
         </div>
         <div class="line limits">
-          ${[0, 100, 500, 1000, 10000].map((n) => `<button type="button" data-wmin="${n}">${n ? '≥ ' + compactUsd(n) : '不限'}</button>`).join('')}
+          ${[0, 100, 500, 1000, 10000].map((n) => `<button type="button" data-wmin="${n}">${n ? '≥ ' + compactUsd(n) : esc(t('unlimitedShort'))}</button>`).join('')}
         </div>
         <label class="switchCard compact">
-          <div><b>仅首次建仓提醒（New Trade）</b><small>仅当该钱包首次买入某个代币时触发提醒</small></div>
+          <div><b>${esc(t('newTradeOnlyTitle'))}</b><small>${esc(t('newTradeOnlyDesc'))}</small></div>
           <input type="checkbox" class="toggle" name="newTradeOnly" value="1" ${initPrefs.newTradeOnly ? 'checked' : ''}>
         </label>
         <div class="tokenFilterWrap">
           <label class="switchCard compact">
-            <div><b>指定代币过滤（全链通用）</b><small>开启后仅在交易涉及指定合约或代币符号时提醒</small></div>
+            <div><b>${esc(t('tokenFilterTitle'))}</b><small>${esc(t('tokenFilterDesc'))}</small></div>
             <input type="checkbox" class="toggle" name="tokenFilter" value="1" ${initPrefs.tokenFilter ? 'checked' : ''}>
           </label>
           <div id="wTokenInputWrap" ${initPrefs.tokenFilter ? '' : 'hidden'}>
-            <textarea rows="2" name="tokens" placeholder="输入代币合约 / Mint 地址或符号，逗号或换行分隔，如：USDC, 0x...">${esc((initPrefs.tokens || []).join(', '))}</textarea>
+            <textarea rows="2" name="tokens" placeholder="${esc(t('tokenFilterPh'))}">${esc((initPrefs.tokens || []).join(', '))}</textarea>
           </div>
         </div>
         <div class="chainRulesBox">
           <div class="secHead">
-            <div><b>指定链的代币 / 合约专项监控</b><small>例如只监控该地址在 Arbitrum 上的 UNI 或早期合约活动，忽略该链其他无关动态</small></div>
-            <button type="button" id="addChainRuleBtn" class="subBtn">+ 添加规则</button>
+            <div><b>${esc(t('chainRulesTitle'))}</b><small>${esc(t('chainRulesDesc'))}</small></div>
+            <button type="button" id="addChainRuleBtn" class="subBtn">${esc(t('addRuleBtn'))}</button>
           </div>
-          <div id="chainRulesList"></div>
+          <div id="chainRulesList" data-empty="${esc(t('chainRulesEmpty'))}"></div>
         </div>
       </section>`,
     (data, form) => {
       const addrVal = data.address.trim()
-      if (!chainType(addrVal)) throw Error('请输入有效的 EVM 或 Solana 公开地址')
+      if (!chainType(addrVal)) throw Error(t('errInvalidAddr'))
       const chains = readPickedChains(form, addrVal)
       const prefs = readWalletPrefsFromForm(form, addrVal)
       return write(w ? 'edit' : 'add', {
         rows: [{ address: addrVal, label: data.label, group: data.group, chains, prefs }],
       })
     },
-    w ? '应用设置' : '开始监控',
+    w ? t('applySettings') : t('startMonitoringBtn'),
     true,
   )
   bindWalletEditor(dialog.querySelector('form'), w ? null : dialog.querySelector('form').elements.address, initPrefs.chainRules || [])
@@ -859,7 +908,7 @@ function readChainRulesFromForm(form) {
       .split(/[\s,，]+/)
       .map((s) => s.trim())
       .filter(Boolean)
-    if (!rawTargets.length) throw Error(`请为「${networks[chain]?.[0] || chain}」专项规则填写至少一个代币/合约地址或符号`)
+    if (!rawTargets.length) throw Error(t('errChainRuleTargets', { chain: networks[chain]?.[0] || chain }))
     out.push({
       chain,
       targets: rawTargets,
@@ -872,14 +921,14 @@ function readChainRulesFromForm(form) {
 function readWalletPrefsFromForm(form, address = '') {
   const allActionKeys = Object.keys(actions)
   const pickedKinds = [...form.querySelectorAll('input[name="wkinds"]:checked')].map((el) => el.value)
-  if (!pickedKinds.length) throw Error('请至少选择一种交易类型')
+  if (!pickedKinds.length) throw Error(t('errPickOneKind'))
   const kinds = pickedKinds.length >= allActionKeys.length ? [] : pickedKinds
   const tokenFilter = !!form.elements.tokenFilter?.checked
   const rawTokens = String(form.elements.tokens?.value || '')
     .split(/[\s,，]+/)
     .map((s) => s.trim())
     .filter(Boolean)
-  if (tokenFilter && !rawTokens.length) throw Error('开启指定代币过滤后，请至少填写一个代币地址或符号')
+  if (tokenFilter && !rawTokens.length) throw Error(t('errTokenFilterEmpty'))
   const chainRules = readChainRulesFromForm(form)
   return normalizeWalletPrefs(
     {
@@ -921,15 +970,15 @@ function bindWalletEditor(form, addrInput, initialChainRules = []) {
     const row = document.createElement('div')
     row.className = 'cRuleRow'
     row.innerHTML = `<div class="line">
-      <select data-cr="chain" aria-label="规则网络">${allowed
+      <select data-cr="chain" aria-label="${esc(t('ruleChain'))}">${allowed
         .map((c) => `<option value="${c}" ${c === chain ? 'selected' : ''}>${esc(networks[c][0])}</option>`)
         .join('')}</select>
-      <input type="text" data-cr="targets" class="grow" placeholder="合约/Mint 地址（推荐防假币）或符号，如 UNI" value="${esc((rule.targets || []).join(', '))}">
-      <button type="button" class="bare square" data-cr="del" title="移除规则">${icon('close', 15)}</button>
+      <input type="text" data-cr="targets" class="grow" placeholder="${esc(t('chainRuleTargetsPh'))}" value="${esc((rule.targets || []).join(', '))}">
+      <button type="button" class="bare square" data-cr="del" title="${esc(t('removeRule'))}">${icon('close', 15)}</button>
     </div>
     <div class="cRuleOpts">
-      <label class="check"><input type="checkbox" data-cr="only" ${rule.only !== false ? 'checked' : ''}>仅监控此链上这些目标（忽略该链其他活动）</label>
-      <label class="check"><input type="checkbox" data-cr="bypass" ${rule.bypassMinUsd !== false ? 'checked' : ''}>豁免最低金额与垃圾屏蔽（支持早期无估值代币）</label>
+      <label class="check"><input type="checkbox" data-cr="only" ${rule.only !== false ? 'checked' : ''}>${esc(t('chainRuleOnly'))}</label>
+      <label class="check"><input type="checkbox" data-cr="bypass" ${rule.bypassMinUsd !== false ? 'checked' : ''}>${esc(t('chainRuleBypass'))}</label>
     </div>`
     row.querySelector('[data-cr="del"]').onclick = () => row.remove()
     rulesList.append(row)
@@ -945,15 +994,15 @@ function bindWalletEditor(form, addrInput, initialChainRules = []) {
     const pickedKinds = [...form.querySelectorAll('input[name="wkinds"]:checked')].map((el) => el.value)
     form.querySelector('#wKindsCount').textContent =
       pickedKinds.length >= allActionKeys.length
-        ? `全部 ${allActionKeys.length} 类`
-        : `${pickedKinds.length} / ${allActionKeys.length} 类`
+        ? t('allCountTypes', { n: allActionKeys.length })
+        : t('partialTypes', { a: pickedKinds.length, b: allActionKeys.length })
     const kPrev = form.querySelector('#wKindsPreview')
     kPrev.innerHTML =
       pickedKinds.length >= allActionKeys.length
-        ? '<span class="miniChip">全部交易类型</span>'
+        ? `<span class="miniChip">${esc(t('allTxTypes'))}</span>`
         : pickedKinds
             .slice(0, 6)
-            .map((k) => `<span class="miniChip">${esc(actions[k])}</span>`)
+            .map((k) => `<span class="miniChip">${esc(actionLabel(k))}</span>`)
             .join('') +
           (pickedKinds.length > 6 ? `<span class="miniChip muted">+${pickedKinds.length - 6}</span>` : '')
 
@@ -964,13 +1013,13 @@ function bindWalletEditor(form, addrInput, initialChainRules = []) {
         ? evmChains
         : [...form.querySelectorAll('input[name="chains"]:checked')].map((el) => el.value)
       form.querySelector('#wChainsCount').textContent = allChainsCb.checked
-        ? `全部 ${evmChains.length} 条`
-        : `${pickedChains.length} / ${evmChains.length} 条`
+        ? t('allCountChains', { n: evmChains.length })
+        : t('partialChains', { a: pickedChains.length, b: evmChains.length })
       form.querySelector('#wChainsPreview').innerHTML = allChainsCb.checked
-        ? '<span class="miniChip">全部已启用 EVM 链</span>'
+        ? `<span class="miniChip">${esc(t('allEnabledEvm'))}</span>`
         : pickedChains
             .map((c) => `<span class="miniChip">${esc(networks[c][0])}</span>`)
-            .join('') || '<span class="miniChip danger">未选择链</span>'
+            .join('') || `<span class="miniChip danger">${esc(t('noChainSelected'))}</span>`
     }
     tokenWrap.hidden = !form.elements.tokenFilter.checked
     delProfBtn.hidden = !profSel.value
@@ -1009,7 +1058,7 @@ function bindWalletEditor(form, addrInput, initialChainRules = []) {
   saveProfConfirm.onclick = async () => {
     const name = form.elements.newProfileName.value.trim()
     if (!name) {
-      form.querySelector('#error').textContent = '请填写模板名称'
+      form.querySelector('#error').textContent = t('errProfileName')
       return
     }
     try {
@@ -1019,13 +1068,13 @@ function bindWalletEditor(form, addrInput, initialChainRules = []) {
           ? [...form.querySelectorAll('input[name="chains"]:checked')].map((el) => el.value)
           : []
       if (!chainBox.hidden && allChainsCb && !allChainsCb.checked && !chains.length)
-        throw Error('请至少选择一个要监控的网络')
+        throw Error(t('pickAtLeastOneChain'))
       await api('update', { op: 'profile', name, chains, ...prefs })
       const cfg = await api('config')
       profiles = cfg.profiles || []
       const created = profiles.find((x) => x.name === name)
       profSel.innerHTML =
-        `<option value="">自定义配置（不绑定模板）</option>` +
+        `<option value="">${esc(t('customNoProfile'))}</option>` +
         profiles
           .map(
             (p) =>
@@ -1035,7 +1084,7 @@ function bindWalletEditor(form, addrInput, initialChainRules = []) {
       form.elements.newProfileName.value = ''
       newProfRow.hidden = true
       form.querySelector('#error').textContent = ''
-      toast('模板已保存')
+      toast(t('profileSaved'))
       syncPreviews()
     } catch (err) {
       form.querySelector('#error').textContent = err.message
@@ -1048,10 +1097,10 @@ function bindWalletEditor(form, addrInput, initialChainRules = []) {
       await api('update', { op: 'removeProfile', id })
       profiles = profiles.filter((p) => p.id !== id)
       profSel.innerHTML =
-        `<option value="">自定义配置（不绑定模板）</option>` +
+        `<option value="">${esc(t('customNoProfile'))}</option>` +
         profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')
       profSel.value = ''
-      toast('模板已删除')
+      toast(t('profileDeleted'))
       syncPreviews()
     } catch (err) {
       form.querySelector('#error').textContent = err.message
@@ -1083,20 +1132,20 @@ function bindWalletEditor(form, addrInput, initialChainRules = []) {
 function upload() {
   const review = (text, group) => reviewCSV(text, group.trim(), wallets.map(w => w.address))
   modal(
-    '批量导入',
-    `<p>支持 EVM 和 Solana。可粘贴地址或选择 Cielo CSV，按地址、名称、分组读取。重复地址保留原配置。</p>
-    <input type="file" id="file" accept=".csv,.txt" aria-label="选择钱包文件">
-    <textarea rows="4" name="csv" aria-label="钱包列表" placeholder="address,label,group" required></textarea>
-    ${groupField()}<small>留空沿用 CSV 分组。Cielo 的 Alerts 列不导入。</small>
+    t('batchImport'),
+    `<p>${esc(t('importModalDesc'))}</p>
+    <input type="file" id="file" accept=".csv,.txt" aria-label="${esc(t('chooseWalletFile'))}">
+    <textarea rows="4" name="csv" aria-label="${esc(t('walletListLabel'))}" placeholder="address,label,group" required></textarea>
+    ${groupField()}<small>${esc(t('importGroupHint'))}</small>
     <section id="csvReview" aria-live="polite" hidden></section>`,
     (f) => {
       const { rows, issues, additions } = review(f.csv, f.group)
-      if (!rows.length || !additions) throw Error('没有可新增的钱包')
-      if (rows.length > 2000) throw Error('请分批导入，每批最多 2,000 行')
-      if (issues.length && !f.skip) throw Error('请修正问题行或勾选跳过')
+      if (!rows.length || !additions) throw Error(t('errNoNewWallets'))
+      if (rows.length > 2000) throw Error(t('errMax2000'))
+      if (issues.length && !f.skip) throw Error(t('errFixOrSkip'))
       return write('add', { rows })
     },
-    '导入钱包',
+    t('importWalletsBtn'),
   )
   const form = dialog.querySelector('form'), csv = form.elements.csv
   const button = form.querySelector('[type=submit]'), panel = $('#csvReview')
@@ -1106,18 +1155,20 @@ function upload() {
     const { rows, issues, duplicates, additions, evm, sol } = review(csv.value, form.elements.group.value)
     const tooMany = rows.length > 2000
     panel.hidden = !rows.length && !issues.length
-    panel.innerHTML = `<strong>可新增 ${additions} 个钱包</strong>
-      <div>有效 ${rows.length} 行 · EVM ${evm} · Solana ${sol} · 重复 ${duplicates}</div>`
-    button.textContent = additions ? '导入 ' + additions + ' 个钱包' : '导入钱包'
+    panel.innerHTML = `<strong>${esc(t('canAddNWallets', { n: additions }))}</strong>
+      <div>${esc(t('csvSummary', { valid: rows.length, evm, sol, dup: duplicates }))}</div>`
+    button.textContent = additions ? t('importNWalletsBtn', { n: additions }) : t('importWalletsBtn')
     button.disabled = !additions || tooMany || issues.length > 0
-    if (tooMany) form.querySelector('#error').textContent = '请分批导入，每批最多 2,000 行'
+    if (tooMany) form.querySelector('#error').textContent = t('errMax2000')
     if (!issues.length) return
     const detail = document.createElement('div')
     detail.className = 'csvIssues'
-    detail.textContent = issues.map(x => `第 ${x.line} 行  ${x.hint}  ${x.problem}`).join('\n')
+    detail.textContent = issues
+      .map((x) => `${t('csvLine', { line: x.line })}  ${x.hint}  ${translateCsvProblem(x.problem)}`)
+      .join('\n')
     panel.append(detail)
     if (!additions || tooMany) return
-    panel.insertAdjacentHTML('beforeend', `<label class="csvSkip"><input type="checkbox" name="skip" required>跳过以上 ${issues.length} 行，仅导入有效地址</label>`)
+    panel.insertAdjacentHTML('beforeend', `<label class="csvSkip"><input type="checkbox" name="skip" required>${esc(t('csvSkipIssues', { n: issues.length }))}</label>`)
     form.elements.skip.onchange = () => { button.disabled = !form.elements.skip.checked }
   }
   csv.oninput = form.elements.group.oninput = preview
@@ -1134,7 +1185,7 @@ function upload() {
       csv.value = text
       preview()
     } catch {
-      form.querySelector('#error').textContent = '文件读取失败，请重新选择或直接粘贴地址'
+      form.querySelector('#error').textContent = t('errReadFile')
     } finally {
       if (file.files[0] === source) csv.readOnly = false
     }
@@ -1155,21 +1206,21 @@ function exportCSV() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 const minimum = (v) =>
-  field('min', '最低估值（USD）', v || '', '不限制', 'type="number" step="any" min="0"') +
-  '<p>设置正数门槛后，未估值交易会被排除。</p>'
+  field('min', t('minUsdLabel'), v || '', t('minUsdUnset'), 'type="number" step="any" min="0"') +
+  `<p>${esc(t('minUsdHint'))}</p>`
 function rule(r = {}) {
   modal(
-    'Telegram 提醒规则',
-    field('name', '规则名称', r.name, '如：大额买入', 'required maxlength="60"') +
+    t('tgRuleTitle'),
+    field('name', t('ruleName'), r.name, t('ruleNamePh'), 'required maxlength="60"') +
       '<div class="line">' +
-      select('chain', r.chain, networks, '所有网络') +
-      select('kind', r.kind, transferActions, '所有类型') +
+      select('chain', r.chain, networks, t('allNetworks')) +
+      select('kind', r.kind, actionLabelsMap(Object.keys(transferActions)), t('allTypes')) +
       '</div>' +
       groupSelect(r.group, [
         ...new Set([...wallets.map((w) => w.group), r.group].filter(Boolean)),
       ]) +
-      field('address', '限定单个钱包', r.address, '可选，填写已监控的地址') +
-      field('token', '代币', r.token, '可选，建议用合约或 Mint 地址，亦可填符号') +
+      field('address', t('singleWalletLimit'), r.address, t('singleWalletPh')) +
+      field('token', t('tokenLabel'), r.token, t('tokenPh')) +
       minimum(r.min),
     (f) => write('rule', { ...r, ...f }),
   )
@@ -1180,76 +1231,85 @@ function healthPanel() {
     u
       ? `<div class="quota"><div class="line">${label}<span class="grow"></span>${fmt(u.used)} / ${fmt(u.limit)}</div><progress value="${u.used}" max="${u.limit}"></progress></div>`
       : ''
-  const names = { ok: '正常', idle: '等待钱包', error: '采集暂停', slow: '正在补扫', off: '未启用' }
+  const names = {
+    ok: t('stOk'),
+    idle: t('stIdle'),
+    error: t('stError'),
+    slow: t('stSlow'),
+    off: t('stOff'),
+  }
   return (
     bar('Alchemy · CU', alchemy) +
     bar('Helius · credits', status.sol?.usage) +
-    (alchemy || status.sol?.usage
-      ? '<small>今日订阅用量估算 · UTC 零点重置，实际计费以服务商为准</small>'
-      : '') +
+    (alchemy || status.sol?.usage ? `<small>${esc(t('quotaNote'))}</small>` : '') +
     Object.entries(status)
       .map(([k, v]) => {
         const retry = v.retryAt ? Math.max(0, Math.ceil((v.retryAt - Date.now()) / 1000)) : 0
         const line = [
           v.height ? '#' + v.height : '',
           v.time ? time(v.time) : '',
-          v.time ? '距区块时间 ' + Math.max(0, Math.round(Date.now() / 1000 - v.time)) + ' 秒' : '',
-          v.lag > 0 ? (v.state === 'error' ? '上次检测落后 ' : '落后 ') + v.lag + ' 块' : '',
-          v.total ? '已订阅 ' + v.subscriptions + '/' + v.total : '',
+          v.time ? t('secFromBlock', { n: Math.max(0, Math.round(Date.now() / 1000 - v.time)) }) : '',
+          v.lag > 0 ? (v.state === 'error' ? t('lastLagBlocks', { n: v.lag }) : t('lagBlocks', { n: v.lag })) : '',
+          v.total ? t('subscribedCount', { a: v.subscriptions, b: v.total }) : '',
         ]
           .filter(Boolean)
           .join(' · ')
         const source = [
-          v.provider,
-          v.mode === 'local' ? '本地匹配' : v.mode === 'logs' ? '批量日志' : '',
-          v.switches ? '已切换 ' + v.switches + ' 次' : '',
-          v.calls ? '本次运行 HTTP 请求 ' + fmt(v.calls) + ' 次' : '',
-          v.cycle && v.total ? '补扫目标周期 ' + v.cycle + ' 秒' : '',
+          translateBackendText(v.provider),
+          v.mode === 'local' ? t('modeLocal') : v.mode === 'logs' ? t('modeLogs') : '',
+          v.switches ? t('switchedCount', { n: v.switches }) : '',
+          v.calls ? t('httpCallsCount', { n: fmt(v.calls) }) : '',
+          v.cycle && v.total ? t('repairCycleSec', { n: v.cycle }) : '',
         ]
           .filter(Boolean)
           .join(' · ')
         const error =
           v.state === 'error'
-            ? (v.error || '正在恢复') + (retry ? '，约 ' + retry + ' 秒后重试' : '，正在重试')
+            ? (translateBackendText(v.error) || t('recovering')) +
+              (retry ? t('retryInSec', { n: retry }) : t('retryingNow'))
             : v.lastIssue && Date.now() - v.issueAt < 90000
-              ? '近期已处理 · ' + v.lastIssue
-              : v.error
+              ? t('recentHandled', { msg: translateBackendText(v.lastIssue) })
+              : translateBackendText(v.error)
         const s = v.stream
         const detail = s
           ? [
               'Alchemy',
               s.mode === 'webhook'
-                ? 'Webhook ' + (s.lastHook ? ago(s.lastHook / 1000) + '收到回调' : '待验证')
+                ? s.lastHook
+                  ? t('webhookReceived', { ago: ago(s.lastHook / 1000) })
+                  : t('webhookPending')
                 : 'WS ' + s.active + '/' + s.total,
-              s.repair ? '开启补扫' : '仅订阅',
+              s.repair ? t('repairOn') : t('subOnly'),
               s.mode === 'ws' && (['base', 'bsc'].includes(k) || s.logsOnly) && native
                 ? s.repair
-                  ? '原生币靠补扫'
-                  : '无独立原生币'
+                  ? t('nativeViaRepair')
+                  : t('noStandaloneNative')
                 : '',
-              '命中 ' + s.received,
-              '待处理 ' + (s.pending || 0),
-              s.missed ? '未解析 ' + s.missed : '',
+              t('hitsCount', { n: s.received }),
+              t('pendingCount', { n: s.pending || 0 }),
+              s.missed ? t('unparsedCount', { n: s.missed }) : '',
             ]
               .filter(Boolean)
               .join(' · ')
           : ''
-        return `<div class="item"><div class="line">${chainLogo(k)}${networks[k][0]}<span class="grow"></span><span class="healthTag ${v.state}">${s && v.state === 'error' ? '补扫异常' : v.state === 'slow' && (k === 'sol' || s?.issue) ? '订阅待恢复' : names[v.state]}</span></div>
-      ${detail ? '<small>' + esc(detail) + '</small>' : ''}${s?.issue ? '<small class="fault">' + esc(s.issue) + '</small>' : ''}
+        return `<div class="item"><div class="line">${chainLogo(k)}${networks[k][0]}<span class="grow"></span><span class="healthTag ${v.state}">${esc(s && v.state === 'error' ? t('stRepairErr') : v.state === 'slow' && (k === 'sol' || s?.issue) ? t('stSubRecovering') : names[v.state])}</span></div>
+      ${detail ? '<small>' + esc(detail) + '</small>' : ''}${s?.issue ? '<small class="fault">' + esc(translateBackendText(s.issue)) + '</small>' : ''}
       ${line ? '<small>' + esc(line) + '</small>' : ''}${source ? '<small>' + esc(source) + '</small>' : ''}
       ${error ? '<small class="fault">' + esc(error) + '</small>' : ''}</div>`
       })
       .join('') +
-    `<div class="item"><div class="line">${icon('send')} Telegram <span class="grow"></span>${tg.enabled ? '已配置 · 待发送 ' + tg.pending : '未配置'}</div>
-  ${tg.enabled && !rules.some((r) => r.enabled) ? '<small class="fault">尚无启用的提醒规则，请先在「提醒规则」中新增一条。</small>' : ''}
-  <small>${tg.last ? '最近成功 ' + time(tg.last / 1000) : ''} ${esc(tg.error)}</small></div>
-  <p>独立原生币转账（EVM）${native ? '开启' : '关闭'} · 估值 ${prices ? '开启 · 后台查价 ' + (priceJobs || 0) + ' 条' : '关闭'}<br>
-  暂停采集时保留断点，恢复后按顺序补扫。若长期落后，请换用专用节点。EVM 不含合约内部原生币转账。Solana ${status.sol?.indexed ? '已启用代币账户补扫' : '仅覆盖直接提及钱包的交易'}，排队 ${status.sol?.backlog || 0} 条。</p>`
+    `<div class="item"><div class="line">${icon('send')} Telegram <span class="grow"></span>${esc(tg.enabled ? t('tgStatusConfigured', { n: tg.pending }) : t('tgStatusUnconfigured'))}</div>
+  ${tg.enabled && !rules.some((r) => r.enabled) ? `<small class="fault">${esc(t('tgNoEnabledRule'))}</small>` : ''}
+  <small>${tg.last ? esc(t('tgLastSuccess', { t: time(tg.last / 1000) })) : ''} ${esc(tg.error)}</small></div>
+  <p>${esc(t('healthFooterLine1', { native: native ? t('on') : t('off'), prices: prices ? t('bgPricing', { n: priceJobs || 0 }) : t('off') }))}<br>
+  ${esc(t('healthFooterLine2', { solMode: status.sol?.indexed ? t('solIndexed') : t('solDirectOnly'), backlog: status.sol?.backlog || 0 }))}</p>`
   )
 }
 function health() {
-  modal('采集状态', '<div id="healthPanel">' + healthPanel() + '</div>' +
-    (emailLogin ? btn('logout', '', '退出登录', 'bare') : ''))
+  modal(
+    t('statusModalTitle'),
+    '<div id="healthPanel">' + healthPanel() + '</div>' + (emailLogin ? btn('logout', '', t('logout'), 'bare') : ''),
+  )
 }
 function details(e) {
   const auth = isAllowance(e)
@@ -1260,66 +1320,64 @@ function details(e) {
   const primary = primaryTokenLeg(e)
   const charts = !auth && primary ? tokenChartUrls(e.chain, primary.id) : null
   const metaBits = [
-    e.watchHit ? '命中专项监控规则' : '',
-    e.firstBuy ? '🚀 该钱包首次买入' : '',
-    e.multiBuys >= 2 ? `🔥 24h 内 ${e.multiBuys} 个关注钱包买入` : '',
-    e.mc ? '市值 MC ' + compactUsd(e.mc) : '',
-    e.tokenCreated ? '币龄 ' + tokenAge(e.tokenCreated, e.time) : '',
+    e.watchHit ? t('detailWatchHit') : '',
+    e.firstBuy ? t('detailFirstBuy') : '',
+    e.multiBuys >= 2 ? t('detailMultiBuy', { n: e.multiBuys }) : '',
+    e.mc ? t('detailMc', { v: compactUsd(e.mc) }) : '',
+    e.tokenCreated ? t('detailAge', { v: tokenAge(e.tokenCreated, e.time) }) : '',
   ].filter(Boolean)
   modal(
-    '交易详情',
+    t('txDetailsTitle'),
     identity(e) +
-      `<p>${networks[e.chain][0]} · ${time(e.time)} · ${actions[e.kind] || e.kind}${e.protocol ? ' · ' + esc(e.protocol) : ''}${auth ? ' · 仅变更额度' : ' · ' + estimate(e)}</p>` +
+      `<p>${networks[e.chain][0]} · ${time(e.time)} · ${esc(actionLabel(e.kind))}${e.protocol ? ' · ' + esc(e.protocol) : ''}${auth ? ' · ' + esc(t('allowanceChangeOnly')) : ' · ' + estimate(e)}</p>` +
       (metaBits.length ? `<div class="line detailMeta">${metaBits.map((b) => `<span class="metaPill">${esc(b)}</span>`).join('')}</div>` : '') +
       (charts
-        ? `<div class="line detailLinks">${charts.gmgn ? `<a class="extBtn" href="${charts.gmgn}" target="_blank" rel="noreferrer">在 GMGN 查看 ${icon('external', 13)}</a>` : ''}<a class="extBtn" href="${charts.dexscreener}" target="_blank" rel="noreferrer">在 DexScreener 查看 ${icon('external', 13)}</a></div>`
+        ? `<div class="line detailLinks">${charts.gmgn ? `<a class="extBtn" href="${charts.gmgn}" target="_blank" rel="noreferrer">${esc(t('viewOnGmgn'))} ${icon('external', 13)}</a>` : ''}<a class="extBtn" href="${charts.dexscreener}" target="_blank" rel="noreferrer">${esc(t('viewOnDexs'))} ${icon('external', 13)}</a></div>`
         : '') +
       (e.note ? `<p>${esc(e.note)}</p>` : '') +
-      (e.early ? '<p>入块快讯 · 尚未由补扫确认，链重组后可能变化。</p>' : '') +
+      (e.early ? `<p>${esc(t('earlyBlockDetail'))}</p>` : '') +
       (e.historical
-        ? '<p>历史回补 · 时间按原区块显示</p>'
+        ? `<p>${esc(t('historicalBackfill'))}</p>`
         : e.firstSeen
-          ? `<div class="item"><b>${esc(e.firstSource)} · 首次入库</b><small>${time(e.firstSeen / 1000)} · 距区块时间 ${((e.firstSeen - e.time * 1000) / 1000).toFixed(1)} 秒</small><small>包含确认等待和补扫耗时，链上时间与本机时钟可能存在偏差。</small></div>`
+          ? `<div class="item"><b>${esc(translateBackendText(e.firstSource))} · ${esc(t('firstIndexed'))}</b><small>${time(e.firstSeen / 1000)} · ${esc(t('secAfterBlock', { s: ((e.firstSeen - e.time * 1000) / 1000).toFixed(1) }))}</small><small>${esc(t('confirmDelayHint'))}</small></div>`
           : '') +
       (e.id < 0
-        ? '<p>模拟数据，仅供预览</p>'
-        : `<div class="line">${link(e.address, sol ? 'account' : 'address')}${small('copy', 'copy', '复制钱包', e.address)}</div>`) +
+        ? `<p>${esc(t('demoDataHint'))}</p>`
+        : `<div class="line">${link(e.address, sol ? 'account' : 'address')}${small('copy', 'copy', t('copyWallet'), e.address)}</div>`) +
       (auth
-        ? `<div class="item"><b>${e.unlimited ? '无限授权' : '新额度'} · ${esc(e.legs[0].symbol)}</b><p class="mono">${esc(e.legs[0].amount)}</p>
-      代币合约<div class="line">${link(e.legs[0].id, 'token')}${small('copy', 'copy', '复制代币合约', e.legs[0].id)}</div>
-      授权对象（Spender）${e.peerLabel ? ' · ' + esc(e.peerLabel) : ''}<div class="line">${link(e.peer, 'address')}${small('copy', 'copy', '复制授权对象', e.peer)}</div></div>`
+        ? `<div class="item"><b>${esc(e.unlimited ? t('unlimitedApprove') : t('newAllowance'))} · ${esc(e.legs[0].symbol)}</b><p class="mono">${esc(e.legs[0].amount)}</p>
+      ${esc(t('tokenContract'))}<div class="line">${link(e.legs[0].id, 'token')}${small('copy', 'copy', t('copyTokenContract'), e.legs[0].id)}</div>
+      ${esc(t('spenderDetail'))}${e.peerLabel ? ' · ' + esc(e.peerLabel) : ''}<div class="line">${link(e.peer, 'address')}${small('copy', 'copy', t('copySpender'), e.peer)}</div></div>`
         : e.legs
             .map(
               (l) =>
-                `<div class="item"><div class="line">${tokenIcon(e.chain, l.id, l.symbol)}<b>${l.amount.startsWith('-') ? '' : '+'}${esc(l.amount)} ${esc(l.symbol)}</b>${isSpoofToken(e.chain, l.id, l.symbol) ? '<small class="spoofTag">非官方合约 · 疑似仿冒</small>' : ''}${l.inferred ? '<small class="inferredTag">路由结算还原</small>' : ''}</div>${e.id > 0 && l.id !== 'native' ? link(l.id, 'token') : ''}</div>`,
+                `<div class="item"><div class="line">${tokenIcon(e.chain, l.id, l.symbol)}<b>${l.amount.startsWith('-') ? '' : '+'}${esc(l.amount)} ${esc(l.symbol)}</b>${isSpoofToken(e.chain, l.id, l.symbol) ? `<small class="spoofTag">${esc(t('spoofDetailTag'))}</small>` : ''}${l.inferred ? `<small class="inferredTag">${esc(t('inferredTag'))}</small>` : ''}</div>${e.id > 0 && l.id !== 'native' ? link(l.id, 'token') : ''}</div>`,
             )
             .join('')) +
       (e.id > 0
-        ? `<p>${!auth && e.peer ? (e.peerLabel ? '交互协议 / 标签：<b>' + esc(e.peerLabel) + '</b><br>' : '单一交互地址<br>') + link(e.peer, 'address') + '<br>' : ''}交易哈希 · #${e.height}<br>${link(e.hash, 'tx')}</p>`
+        ? `<p>${!auth && e.peer ? (e.peerLabel ? esc(t('peerProtocolLabel')) + '<b>' + esc(e.peerLabel) + '</b><br>' : esc(t('singlePeerAddr')) + '<br>') + link(e.peer, 'address') + '<br>' : ''}${esc(t('txHash'))} · #${e.height}<br>${link(e.hash, 'tx')}</p>`
         : '') +
       (auth
-        ? '<p>额度为本次交易设置的值，后续使用可能改变余额和可用额度。</p>'
+        ? `<p>${esc(t('allowanceNote'))}</p>`
         : (e.id > 0
             ? e.priceTime && e.usd != null
-              ? `<div class="item"><b>参考估值 · $${esc(String(e.usd))}</b>
-          <small>${esc(e.priceSource || 'DefiLlama')} · ${e.pricePool ? '查询时间' : '报价时间'} ${time(e.priceTime)}</small>
-          <small>计价资产 · ${esc(e.pricedId)}</small>${e.unitPrice ? '<small>单价 · $' + esc(String(e.unitPrice)) + '</small>' : ''}
+              ? `<div class="item"><b>${esc(t('refValuation'))} · $${esc(String(e.usd))}</b>
+          <small>${esc(e.priceSource || 'DefiLlama')} · ${esc(e.pricePool ? t('queryTime') : t('quoteTime'))} ${time(e.priceTime)}</small>
+          <small>${esc(t('pricedAsset'))} · ${esc(e.pricedId)}</small>${e.unitPrice ? `<small>${esc(t('unitPrice'))} · $${esc(String(e.unitPrice))}</small>` : ''}
           ${
             e.pricePool
-              ? `<small>${esc(e.pricePool.dex)} · 池流动性 ${usd(e.pricePool.liquidity)}</small>
-          <small>池地址 · <span class="mono">${esc(e.pricePool.address)}</span></small>
-          <small>按查询时的池报价估算，未计滑点和代币税。池流动性有限时，实际可卖出金额可能明显更低。</small>`
+              ? `<small>${esc(e.pricePool.dex)} · ${esc(t('poolLiquidity'))} ${usd(e.pricePool.liquidity)}</small>
+          <small>${esc(t('poolAddress'))} · <span class="mono">${esc(e.pricePool.address)}</span></small>
+          <small>${esc(t('poolPriceCaveat'))}</small>`
               : ''
           }</div>`
               : e.pricePending
-                ? '<p>后台正在查价。交易已记录，获得报价后自动更新。</p>'
+                ? `<p>${esc(t('pricingInProgress'))}</p>`
                 : '<p>' +
-                  (e.kind === 'multi'
-                    ? '多资产交易不合计估值。'
-                    : '缺少有效报价或代币精度。低流动性、报价冲突和过期价格也会被排除。此交易不按零美元计算。') +
+                  esc(e.kind === 'multi' ? t('multiAssetNoUsd') : t('missingPriceNote')) +
                   '</p>'
-            : '') + '<p>买卖和兑换按净流向推断。估值为单边参考价，可能与实际成交额不同。</p>') +
-      btn('history', 'feed', '只看这个钱包', '', '', e.address),
+            : '') + `<p>${esc(t('netFlowCaveat'))}</p>`) +
+      btn('history', 'feed', t('onlyThisWallet'), '', '', e.address),
   )
   if (e.pricePending) dialog.dataset.pending = String(e.id)
 }
@@ -1432,7 +1490,7 @@ document.addEventListener('click', async (e) => {
         break
       case 'copy':
         await navigator.clipboard.writeText(v)
-        toast('已复制地址')
+        toast(t('addrCopied'))
         break
       case 'hide':
         localStorage.setItem('hideDemo', '1')
@@ -1500,26 +1558,26 @@ document.addEventListener('click', async (e) => {
       case 'txtypes': {
         const picked = new Set(filters.kind ? filters.kind.split(',').filter(Boolean) : [])
         modal(
-          '选择交易类型（可多选）',
+          t('selectTxTypesTitle'),
           `<div class="line limits">
-            ${btn('pickKinds', '', '交易 Swap', '', '', SWAP_KINDS)}
-            ${btn('pickKinds', '', 'DeFi 借贷/质押', '', '', DEFI_KINDS)}
-            ${btn('pickKinds', '', '转账', '', '', TRANSFER_KINDS)}
-            ${btn('pickKinds', '', '授权', '', '', AUTH_KINDS)}
-            ${btn('pickKinds', '', '清空', '', '', '')}
+            ${btn('pickKinds', '', t('swapTab'), '', '', SWAP_KINDS)}
+            ${btn('pickKinds', '', t('defiTab'), '', '', DEFI_KINDS)}
+            ${btn('pickKinds', '', t('transfers'), '', '', TRANSFER_KINDS)}
+            ${btn('pickKinds', '', t('approvals'), '', '', AUTH_KINDS)}
+            ${btn('pickKinds', '', t('clear'), '', '', '')}
           </div>
-          <div class="kindGrid">${Object.entries(actions)
+          <div class="kindGrid">${Object.keys(actions)
             .map(
-              ([k, label]) =>
-                `<label class="check kindOpt"><input type="checkbox" name="kinds" value="${k}" ${picked.has(k) ? 'checked' : ''}><span class="badge ${k}">${esc(label)}</span></label>`,
+              (k) =>
+                `<label class="check kindOpt"><input type="checkbox" name="kinds" value="${k}" ${picked.has(k) ? 'checked' : ''}><span class="badge ${k}">${esc(actionLabel(k))}</span></label>`,
             )
             .join('')}</div>
-          <p>留空表示显示全部交易类型。</p>`,
+          <p>${esc(t('emptyMeansAllTypes'))}</p>`,
           (_data, form) => {
             const vals = [...form.querySelectorAll('input[name="kinds"]:checked')].map((el) => el.value)
             setFilter({ ...filters, kind: vals.join(','), newTrades: '', multiBuys: '' })
           },
-          '应用类型',
+          t('applyTypes'),
         )
         break
       }
@@ -1562,26 +1620,26 @@ document.addEventListener('click', async (e) => {
         break
       case 'mcfilter':
         modal(
-          '市值（MC）与币龄筛选',
+          t('mcAgeModalTitle'),
           `<div class="line">
-            ${field('minMc', '最低市值 MC（USD）', filters.minMc, '不限', 'type="number" min="0" step="any"')}
-            ${field('maxMc', '最高市值 MC（USD）', filters.maxMc, '不限', 'type="number" min="0" step="any"')}
+            ${field('minMc', t('minMcLabel'), filters.minMc, t('unlimitedShort'), 'type="number" min="0" step="any"')}
+            ${field('maxMc', t('maxMcLabel'), filters.maxMc, t('unlimitedShort'), 'type="number" min="0" step="any"')}
           </div>
           <div class="line limits">
-            ${btn('mcPreset', '', '不限 MC', '', '', ':')}
-            ${btn('mcPreset', '', '< $1M 早期', '', '', ':1000000')}
+            ${btn('mcPreset', '', t('noLimitMc'), '', '', ':')}
+            ${btn('mcPreset', '', t('earlyUnder1M'), '', '', ':1000000')}
             ${btn('mcPreset', '', '$100K–$10M', '', '', '100000:10000000')}
-            ${btn('mcPreset', '', '≥ $10M 蓝筹', '', '', '10000000:')}
+            ${btn('mcPreset', '', t('blueChip10M'), '', '', '10000000:')}
           </div>
-          ${field('maxAge', '代币最大开盘时长（小时）', filters.maxAge, '不限币龄', 'type="number" min="0" step="any"')}
+          ${field('maxAge', t('maxAgeHoursLabel'), filters.maxAge, t('noLimitAge'), 'type="number" min="0" step="any"')}
           <div class="line limits">
-            ${btn('agePreset', '', '不限币龄', '', '', '')}
-            ${btn('agePreset', '', '≤ 1小时', '', '', '1')}
-            ${btn('agePreset', '', '≤ 24小时', '', '', '24')}
-            ${btn('agePreset', '', '≤ 7天', '', '', '168')}
-            ${btn('agePreset', '', '≤ 30天', '', '', '720')}
+            ${btn('agePreset', '', t('noLimitAge'), '', '', '')}
+            ${btn('agePreset', '', '≤ 1' + t('hourUnit'), '', '', '1')}
+            ${btn('agePreset', '', '≤ 24' + t('hourUnit'), '', '', '24')}
+            ${btn('agePreset', '', '≤ 7' + t('dayUnit'), '', '', '168')}
+            ${btn('agePreset', '', '≤ 30' + t('dayUnit'), '', '', '720')}
           </div>
-          <p>MC 与币龄来自 DexScreener / GeckoTerminal 实时池数据；设置筛选后仅显示已获取到对应数据的代币交易。</p>`,
+          <p>${esc(t('mcAgeNote'))}</p>`,
           (f) =>
             setFilter({
               ...filters,
@@ -1589,21 +1647,21 @@ document.addEventListener('click', async (e) => {
               maxMc: +f.maxMc > 0 ? f.maxMc : '',
               maxAge: +f.maxAge > 0 ? f.maxAge : '',
             }),
-          '应用筛选',
+          t('applyFilters'),
         )
         break
       case 'filter':
         modal(
-          '金额与分组筛选',
+          t('amountGroupTitle'),
           groupSelect(filters.group) +
             `<div class="line">
-              ${field('min', '最低估值（USD）', filters.min, '不限', 'type="number" min="0" step="any" inputmode="decimal"')}
-              ${field('max', '最高估值（USD）', filters.max, '不限', 'type="number" min="0" step="any" inputmode="decimal"')}
+              ${field('min', t('minUsdLabel'), filters.min, t('unlimitedShort'), 'type="number" min="0" step="any" inputmode="decimal"')}
+              ${field('max', t('maxUsdLabel'), filters.max, t('unlimitedShort'), 'type="number" min="0" step="any" inputmode="decimal"')}
             </div>` +
-            `<div class="line limits">${[0, 10, 100, 1000, 10000].map((n) => btn('limit', '', n ? '≥ ' + compactUsd(n) : '不限', '', '', n)).join('')}</div>
-          <label class="check"><input type="checkbox" name="unknown" value="1" ${filters.unknown === '1' ? 'checked' : ''}>保留暂无估值的交易</label>
-          <label class="check"><input type="checkbox" name="keepAuth" value="1" ${filters.keepAuth !== '0' ? 'checked' : ''}>保留授权与撤销授权</label>
-          <p>按未舍入的单边估值筛选，支持设置最低与最高金额区间。刷新页面后筛选条件会自动保留。</p>`,
+            `<div class="line limits">${[0, 10, 100, 1000, 10000].map((n) => btn('limit', '', n ? '≥ ' + compactUsd(n) : t('unlimitedShort'), '', '', n)).join('')}</div>
+          <label class="check"><input type="checkbox" name="unknown" value="1" ${filters.unknown === '1' ? 'checked' : ''}>${esc(t('keepUnpriced'))}</label>
+          <label class="check"><input type="checkbox" name="keepAuth" value="1" ${filters.keepAuth !== '0' ? 'checked' : ''}>${esc(t('keepApprovals'))}</label>
+          <p>${esc(t('amountFilterNote'))}</p>`,
           (f) =>
             setFilter({
               ...filters,
@@ -1613,32 +1671,32 @@ document.addEventListener('click', async (e) => {
               unknown: (+f.min > 0 || +f.max > 0) && f.unknown ? '1' : '',
               keepAuth: +f.min > 0 || +f.max > 0 ? (f.keepAuth ? '1' : '0') : '',
             }),
-          '应用筛选',
+          t('applyFilters'),
         )
         break
       case 'setChains': {
         const evmSelected = addresses.filter((a) => chainType(a) === 'evm')
         if (!evmSelected.length) {
-          toast('请先选择至少一个 EVM 钱包')
+          toast(t('selectAtLeastOneEvm'))
           break
         }
         modal(
-          `批量定制监控网络（${evmSelected.length} 个 EVM 钱包）`,
-          chainPickerHtml([]) + '<p>Solana 钱包不受此设置影响。</p>',
+          t('bulkChainsTitle', { n: evmSelected.length }),
+          chainPickerHtml([]) + `<p>${esc(t('solUnaffected'))}</p>`,
           (_data, form) => {
             const chains = readPickedChains(form, evmSelected[0])
             return write('chains', { addresses: evmSelected, chains })
           },
-          '保存网络设置',
+          t('saveChainSettings'),
         )
         bindChainPicker(dialog.querySelector('form'), null)
         break
       }
       case 'save':
         modal(
-          '保存筛选',
-          field('name', '名称', '', '本浏览器可用', 'required maxlength="24"') +
-            '<p>保存当前实时动态页的筛选条件。</p>',
+          t('saveFilterTitle'),
+          field('name', t('nameLabel'), '', t('browserLocalPh'), 'required maxlength="24"') +
+            `<p>${esc(t('saveFilterNote'))}</p>`,
           (f) => {
             presets.push({ ...f, filters: { ...filters } })
             saveViews()
@@ -1672,11 +1730,11 @@ document.addEventListener('click', async (e) => {
         if (sound) {
           unlockAudio()
           beep(true)
-          toast('已开启响铃提醒')
+          toast(t('soundEnabledToast'))
         } else {
           if (audioCtx && audioCtx.state !== 'closed') audioCtx.close().catch(() => {})
           audioCtx = null
-          toast('已静音')
+          toast(t('mutedToast'))
         }
         top()
         break
@@ -1684,7 +1742,7 @@ document.addEventListener('click', async (e) => {
         const response = await fetch('/auth/logout', {
           method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
         })
-        if (!response.ok) throw Error('退出失败，请重试')
+        if (!response.ok) throw Error(t('logoutFailed'))
         location.replace('/')
         break
       }
@@ -1693,21 +1751,21 @@ document.addEventListener('click', async (e) => {
         health()
         break
       case 'move':
-        modal('移动到分组', groupField(), (f) => write('group', { addresses, group: f.group }))
+        modal(t('moveToGroup'), groupField(), (f) => write('group', { addresses, group: f.group }))
         break
       case 'bulkProfile':
         if (!profiles.length) {
-          toast('请先在编辑钱包中保存一个监控模板')
+          toast(t('saveProfileFirst'))
           break
         }
         modal(
-          `批量套用监控模板（${addresses.length} 个钱包）`,
-          `<label>选择监控模板<select name="profileId" required>${profiles
+          t('bulkProfileTitle', { n: addresses.length }),
+          `<label>${esc(t('selectProfile'))}<select name="profileId" required>${profiles
             .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
             .join('')}</select></label>
-          <p>将把该模板的链选择（仅 EVM）、提醒渠道与过滤条件同步应用到所选钱包。</p>`,
+          <p>${esc(t('bulkProfileDesc'))}</p>`,
           (f) => write('applyProfile', { addresses, profileId: f.profileId }),
-          '批量套用',
+          t('bulkApplyBtn'),
         )
         break
       case 'openToast': {
@@ -1725,10 +1783,10 @@ document.addEventListener('click', async (e) => {
       case 'delete':
       case 'deleteMany':
         modal(
-          '删除钱包',
-          `<p>将从团队中删除 ${addresses.length} 个钱包及其历史动态。此操作无法撤销。</p>`,
+          t('deleteWalletTitle'),
+          `<p>${esc(t('deleteWalletConfirm', { n: addresses.length }))}</p>`,
           () => write('delete', { addresses }),
-          '确认删除',
+          t('confirmDelete'),
         )
         break
       case 'newrule':
@@ -1740,17 +1798,14 @@ document.addEventListener('click', async (e) => {
         break
       case 'deleteRule':
         modal(
-          '移除规则',
-          '<p>移除 ' + esc(r.name) + '？</p>',
+          t('removeRuleTitle'),
+          `<p>${esc(t('removeRuleConfirm', { name: r.name }))}</p>`,
           () => write('removeRule', { id: v }),
-          '移除',
+          t('remove'),
         )
         break
       case 'setup':
-        modal(
-          '配置 Telegram',
-          '<p>通过 @BotFather 创建机器人，添加至团队群并允许发言。在 Windows 双击 Setup-opencielo.cmd 隐藏输入，或在服务器 .env 填写以下两项，重启服务后新建提醒规则。</p><pre>TG_BOT_TOKEN=机器人令牌\nTG_CHAT_ID=团队群 ID</pre><p>命中的钱包地址、名称和交易详情会发往该群。请勿在聊天中发送令牌。可用 npm run tg:check 核对机器人和群组。部署到常开服务器后，关掉电脑也可接收提醒。</p>',
-        )
+        modal(t('setupTgModalTitle'), t('setupTgModalBody'))
         break
     }
   } catch (err) {

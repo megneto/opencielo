@@ -227,9 +227,9 @@ export async function scan(
     }
     blocks.set(n, { hash: b.hash, parentHash: b.parentHash, timestamp: b.timestamp })
     for (const t of b.transactions)
-      if (watched.has(t.from) || watched.has(t.to)) {
+      if (watched.has(t.from) || watched.has(t.to) || hashes.has(t.hash)) {
         txs.set(t.hash, t)
-        if (full && BigInt(t.value)) hashes.add(t.hash)
+        if (full && (watched.has(t.from) || watched.has(t.to)) && BigInt(t.value)) hashes.add(t.hash)
       }
   }
   const range = Array.from({ length: last - first + 1 }, (_, i) => first + i)
@@ -269,18 +269,29 @@ export async function scan(
   }
 }
 export function runEvm(chain, db, status) {
-  const rpc = rpcFor(chain, { maxRps: Number(process.env[chain.toUpperCase() + '_REPAIR_RPS']) })
+  const envPrefix = chain.toUpperCase()
+  const logsOnly =
+    chain === 'robin' && process.env.ROBIN_NATIVE !== '1' && process.env.EVM_MODE !== 'local'
+  const defaultRps = chain === 'robin' && !process.env.ROBIN_RPC ? 2 : 0
+  const maxRps = Number(process.env[envPrefix + '_REPAIR_RPS']) || defaultRps
+  const rpc = rpcFor(chain, { maxRps })
+  const full = logsOnly ? false : process.env.NATIVE !== '0'
   const depth = Number(
-    process.env[chain.toUpperCase() + '_DEPTH'] ??
+    process.env[envPrefix + '_DEPTH'] ??
       { eth: 2, bsc: 5, base: 4, arb: 10, hyper: 4, robin: 10 }[chain] ??
       4,
   )
+  const maxSpan = Math.max(
+    1,
+    Number(process.env[envPrefix + '_BATCH']) || (!rpc.local && !full && chain === 'robin' ? 4000 : 32),
+  )
+  let span = maxSpan
   let target,
     errors = 0,
     verified = false
   if (!Number.isInteger(depth) || depth < 0) throw Error('无效确认深度 ' + chain)
   async function run() {
-    let wait = chain === 'eth' ? 4000 : 1800
+    let wait = chain === 'eth' || chain === 'robin' ? 4000 : 1800
     try {
       const watched = db.watch(chain)
       if (!watched.size) {
@@ -297,16 +308,17 @@ export function runEvm(chain, db, status) {
       if (cursor && head < cursor.n) throw Error('节点高度落后于本地进度')
       const first = cursor ? cursor.n + 1 : head
       if (!cursor) db.commit(chain, { n: first - 1 }, [])
-      const last = Math.min(head, first + 31)
+      const last = Math.min(head, first + span - 1)
       if (first <= last) {
-        const data = await scan(chain, watched, first, last, rpc)
+        const data = await scan(chain, watched, first, last, rpc, full)
         if (cursor?.hash && data.parent !== cursor.hash) {
-          db.rewind(chain, Math.max(0, first - 32))
+          db.rewind(chain, Math.max(0, first - Math.min(span, 32)))
           throw Error('区块重组，回退重扫')
         }
         if (!db.watch(chain).size) return
         db.commit(chain, { n: last, first, hash: data.hash, time: data.time }, data.events)
-        if (last < head) wait = 150
+        if (span < maxSpan) span = Math.min(maxSpan, span * 2)
+        if (last < head) wait = chain === 'robin' ? 300 : 150
       }
       const time = db.cursor(chain)?.time
       status[chain] = {
@@ -321,7 +333,12 @@ export function runEvm(chain, db, status) {
       }
       errors = 0
     } catch (e) {
-      wait = Math.max((e.retry || 0) * 1000, Math.min(60000, 1500 * 2 ** Math.min(6, ++errors)))
+      if (e.rangeLimit && span > 32) {
+        span = Math.max(32, Math.floor(span / 2))
+        wait = 500
+      } else {
+        wait = Math.max((e.retry || 0) * 1000, Math.min(60000, 1500 * 2 ** Math.min(6, ++errors)))
+      }
       const cursor = db.cursor(chain)
       status[chain] = {
         ...rpc.info(),

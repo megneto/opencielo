@@ -87,7 +87,7 @@ const keep = Number(process.env.KEEP_DAYS || 30)
 if (Number.isInteger(keep) && keep > 0) setInterval(() => db.prune(keep), 3600000).unref()
 setInterval(() => notify('status'), 5000).unref()
 const assets = new Map(
-  ['index.html', 'style.css', 'app.js', 'shared.js', 'art.js', 'demo.js', 'mark.svg'].map(
+  ['index.html', 'style.css', 'app.js', 'shared.js', 'art.js', 'demo.js', 'i18n.js', 'mark.svg'].map(
     (name) => [
       '/' + name,
       {
