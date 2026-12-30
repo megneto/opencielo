@@ -2,6 +2,16 @@
 
 All notable changes to `opencielo` are documented in this file.
 
+## 2026-12-30 (Update 4) — Horizon Brand Identity & Icon Rollout
+
+### Changed
+- **Adopted the Horizon (`天际星`) brand mark across all surfaces**:
+  - Imported the complete Horizon brand asset kit (`docs/branding/horizon/`) with SVG/PNG icons, dark/light/monochrome variants, banner, and bilingual brand guidelines.
+  - Replaced `web/mark.svg` and `pages/public/mark.svg` with `docs/branding/horizon/mark.svg` so the main app, browser favicon, GCE email login page, Cloudflare Pages landing page, and repository READMEs all use the Horizon icon.
+  - Added `?v=2` favicon/logo cache-busting query string on `web/index.html`, `gce/login.html`, and `pages/public/index.html`.
+
+---
+
 ## 2026-12-30 (Update 3) — Anti-Fake-Buy Airdrop Guard & Default Feed Filtering
 
 ### Fixed
