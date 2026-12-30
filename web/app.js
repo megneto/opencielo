@@ -540,7 +540,10 @@ function formatWalletMonitor(w) {
     const tgt = r.targets.length === 1 ? (r.targets[0].length > 14 ? short(r.targets[0]) : r.targets[0]) : t('targetsCount', { n: r.targets.length })
     tags.push(`<span class="mTag watch">${esc(cn + ': ' + (r.only ? t('onlyPrefix') : '') + tgt)}</span>`)
   }
-  if (p.filterFeed) tags.push(`<span class="mTag">${esc(t('filterFeedTag'))}</span>`)
+  const hasFilters = Boolean(
+    p.kinds.length || p.minUsd > 0 || p.newTradeOnly || (p.tokenFilter && p.tokens.length),
+  )
+  if (hasFilters && !p.filterFeed) tags.push(`<span class="mTag muted">${esc(t('alertOnlyTag'))}</span>`)
   if (!p.inApp) tags.push(`<span class="mTag muted">${esc(t('toastOff'))}</span>`)
   if (!p.tg) tags.push(`<span class="mTag muted">${esc(t('tgOff'))}</span>`)
   return `<div class="monitorCol"><span class="chainSummary ${w.chains?.length ? 'custom' : ''}">${esc(chainText)}</span>${tags.length ? `<div class="mTags">${tags.join('')}</div>` : ''}</div>`

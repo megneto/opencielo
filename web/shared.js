@@ -168,7 +168,7 @@ export const DEFAULT_WALLET_PREFS = Object.freeze({
   profileId: '',
   tg: true,
   inApp: true,
-  filterFeed: false,
+  filterFeed: true,
   kinds: [],
   minUsd: 0,
   newTradeOnly: false,
@@ -231,7 +231,7 @@ export function normalizeWalletPrefs(raw, address = '') {
     profileId: typeof raw.profileId === 'string' ? raw.profileId.trim().slice(0, 60) : '',
     tg: raw.tg !== false,
     inApp: raw.inApp !== false,
-    filterFeed: Boolean(raw.filterFeed),
+    filterFeed: raw.filterFeed !== false,
     kinds: cleanKinds,
     minUsd: Number.isFinite(minUsd) && minUsd > 0 ? minUsd : 0,
     newTradeOnly: Boolean(raw.newTradeOnly),
@@ -298,7 +298,7 @@ export function hasCustomPrefs(w) {
     (w?.chains && w.chains.length) ||
       !p.tg ||
       !p.inApp ||
-      p.filterFeed ||
+      !p.filterFeed ||
       p.kinds.length ||
       p.minUsd > 0 ||
       p.newTradeOnly ||

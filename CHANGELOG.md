@@ -2,6 +2,20 @@
 
 All notable changes to `opencielo` are documented in this file.
 
+## 2026-12-30 (Update 3) — Anti-Fake-Buy Airdrop Guard & Default Feed Filtering
+
+### Fixed
+- **Prevented third-party swap-and-airdrop spam from triggering fake `Buy` / `First Buy` / `Multi-Buy` signals** (`src/classify.js`):
+  - Passive single-sided inflows initiated by a third party (`tx.from !== wallet` and `tx.to !== wallet`, with zero outflow from the tracked wallet) are no longer classified as `Buy` or given inferred DEX counter-legs (e.g., someone swapping BNB for a meme token and mass-airdropping it to public wallets in the same transaction now stays a plain `Receive`).
+  - Distinguished verified cross-chain/intent settlement solvers (`Relay Router`, `Relay Solver`, `PF`, `CoW Swap`, `Across`) from standard DEX routers and added mass-airdrop spray detection (`>= 3` distinct recipients of the same token from the same sender).
+  - Gated passive third-party DeFi event tagging so unrelated protocol logs in a stranger's transaction only apply when the log targets the tracked wallet.
+- **Enabled `Also Filter Live Feed` (`filterFeed`) by default** (`web/shared.js`, `web/app.js`, `web/i18n.js`):
+  - Setting per-wallet `Min. USD`, transaction types, `New Trade Only`, or token filters now automatically filters both alerts and the Live Feed by default (no extra toggle required; users can still switch it off to filter alerts only).
+- **Email gateway static route allowlist** (`gce/gateway.mjs`, `test/gateway.test.js`):
+  - Added `/i18n.js` to the email gateway static allowlist and added regression coverage for all frontend asset routes (`49/49` tests passing).
+
+---
+
 ## 2026-12-30 (Update 2) — Robinhood Chain Logs Collector Fix & Multi-Language UI
 
 ### Fixed

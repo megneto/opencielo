@@ -970,3 +970,83 @@ test('UI i18n defaults to English, sorts languages alphabetically, and translate
   i18n.setLang('invalid-code')
   assert.equal(i18n.getLang(), 'en')
 })
+test('third-party swap + airdrop spray stays Receive (never false Buy) and minUsd filters Feed by default', async () => {
+  const wbnb = '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c'
+  const meme = '0x9e8187936953420bf3b6b9e36b7568b21b807777'
+  const bot = '0x80c83995fa87b20671b436aaa3a5211c02c1152e'
+  const batchContract = '0xcf4ee25035cf883895110f367f5ba8172416a7f9'
+  const distributor = '0xef8463e68b20d3afcc71f95555718a7ea20e14d8'
+  const pair = '0xad055fa7778c6e86fdfd0d76b07ffc654c850233'
+  const pRouter = '0x10ed43c718714eb63d5aa57b78b54704e256024e'
+  const victim1 = '0x28816c4c4792467390c90e5b426f198570e29307'
+  const victim2 = '0x01db37579e55ce13f4504019025e36047bdad845'
+  const victim3 = '0xaf250f07651b1ded6d1a2d00f2a8770445b26862'
+  const sha3Mod = (await import('../src/vendor/js-sha3.cjs')).default
+  const swapV2Topic = '0x' + sha3Mod.keccak256('Swap(address,uint256,uint256,uint256,uint256,address)')
+  const wbnbDepTopic = '0x' + sha3Mod.keccak256('Deposit(address,uint256)')
+  const sym = async (id) => (id === wbnb ? { d: 18, symbol: 'WBNB' } : { d: 18, symbol: 'MEME' })
+
+  // 1. Third-party bot buys meme with WBNB and airdrops to victim1, victim2, victim3 in same tx
+  const sprayRc = {
+    ...rc,
+    logs: [
+      { address: wbnb, topics: [wbnbDepTopic, topic(pRouter)], data: '0x' + (5306585510989243n).toString(16).padStart(64, '0') },
+      log(wbnb, pRouter, pair, 5306585510989243n),
+      log(meme, pair, distributor, 200000n * 10n ** 18n),
+      { address: pair, topics: [swapV2Topic, topic(pRouter), topic(distributor)], data: '0x' },
+      log(meme, distributor, victim1, 50762n * 10n ** 18n),
+      log(meme, distributor, victim2, 50762n * 10n ** 18n),
+      log(meme, distributor, victim3, 50762n * 10n ** 18n),
+    ],
+  }
+  const evs = await decode(
+    'bsc',
+    new Set([victim1, victim2]),
+    { from: bot, to: batchContract, value: '0x0', input: '0xc39b4b6b' },
+    sprayRc,
+    time,
+    sym,
+  )
+  assert.equal(evs.length, 2)
+  for (const e of evs) {
+    assert.equal(e.kind, 'in')
+    assert.equal(e.legs.length, 1)
+    assert.equal(e.legs[0].id, meme)
+    assert.equal(e.protocol, undefined)
+  }
+
+  // 2. Third-party buys directly via PancakeSwap V2 Router with recipient=victim1 -> still Receive, not Buy
+  const giftRc = {
+    ...rc,
+    logs: [
+      { address: wbnb, topics: [wbnbDepTopic, topic(pRouter)], data: '0x' + (10n ** 16n).toString(16).padStart(64, '0') },
+      log(wbnb, pRouter, pair, 10n ** 16n),
+      log(meme, pair, victim1, 1000n * 10n ** 18n),
+      { address: pair, topics: [swapV2Topic, topic(pRouter), topic(victim1)], data: '0x' },
+    ],
+  }
+  const [giftEv] = await decode(
+    'bsc',
+    new Set([victim1]),
+    { from: bot, to: pRouter, value: '0x' + (10n ** 16n).toString(16), input: '0x7ff36ab5' },
+    giftRc,
+    time,
+    sym,
+  )
+  assert.equal(giftEv.kind, 'in')
+  assert.equal(giftEv.legs.length, 1)
+
+  // 3. Per-wallet minUsd=100 filters Live Feed by default (filterFeed defaults to true)
+  const db = open(':memory:', () => {}, false)
+  db.update('add', {
+    rows: [{ address: victim1, label: 'Public', prefs: { minUsd: 100 } }],
+  })
+  const t0 = Math.floor(Date.now() / 1000) + 10
+  db.commit(null, null, [
+    { chain: 'bsc', hash: 'low48', address: victim1, kind: 'in', legs: [{ id: meme, symbol: 'YIYI', amount: '44' }], time: t0, height: 1, usd: 48.35 },
+    { chain: 'bsc', hash: 'high250', address: victim1, kind: 'in', legs: [{ id: meme, symbol: 'YIYI', amount: '250' }], time: t0 + 1, height: 2, usd: 250 },
+  ])
+  const feedItems = db.feed().items
+  assert.deepEqual(feedItems.map((x) => x.hash), ['high250'])
+  db.close()
+})

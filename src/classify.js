@@ -115,16 +115,16 @@ const BRIDGE_TOPICS = new Map([
 // Verified multi-chain protocol / router / lending / CEX address directory
 const KNOWN_ADDRESSES = new Map([
   // Observed & verified from live feeds
-  ['0x0729e2a4716d9f7dd17858d5d504426d228697f7', { name: 'Relay Router', protocol: 'Relay', role: 'router' }],
-  ['0x836b336fca26913176efc45a5a6e5e72cd7bd13b', { name: 'PF 结算路由', protocol: 'PF', role: 'router' }],
+  ['0x0729e2a4716d9f7dd17858d5d504426d228697f7', { name: 'Relay Router', protocol: 'Relay', role: 'router', solver: true }],
+  ['0x836b336fca26913176efc45a5a6e5e72cd7bd13b', { name: 'PF 结算路由', protocol: 'PF', role: 'router', solver: true }],
   ['0x12ff3eca831cc78c1c96729ce52e7a95f0ae1452', { name: 'Flap 分红合约', protocol: 'Flap', role: 'claim' }],
   ['0x3e62e6b1d3f22408f24f052b5451cdaee061badc', { name: '0x BnbSettler', protocol: '0x', role: 'router' }],
   ['0x0000000000001ff3684f28c67538d4d072c22734', { name: '0x AllowanceHolder', protocol: '0x', role: 'router' }],
   ['0x28e2ea090877bf75740558f6bfb36a5ffee9e9df', { name: 'Uniswap V4 PoolManager', protocol: 'Uniswap V4', role: 'dex' }],
   ['0x000000000022d473030f116ddee9f6b43ac78ba3', { name: 'Uniswap Permit2', protocol: 'Permit2', role: 'router' }],
   // Relay Depository / Solver contracts
-  ['0xf70da97812cb96acdf810712aa562db8dfa3dbef', { name: 'Relay Solver', protocol: 'Relay', role: 'router' }],
-  ['0xa5f565650890fba1824ee0f21ebbbf660a179934', { name: 'Relay Depository', protocol: 'Relay', role: 'bridge' }],
+  ['0xf70da97812cb96acdf810712aa562db8dfa3dbef', { name: 'Relay Solver', protocol: 'Relay', role: 'router', solver: true }],
+  ['0xa5f565650890fba1824ee0f21ebbbf660a179934', { name: 'Relay Depository', protocol: 'Relay', role: 'bridge', solver: true }],
   // Uniswap
   ['0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad', { name: 'Uniswap Universal Router', protocol: 'Uniswap', role: 'router' }],
   ['0x66a9893cc07d91d95644aedd05d03f95e1dba8af', { name: 'Uniswap Universal Router V4', protocol: 'Uniswap V4', role: 'router' }],
@@ -145,7 +145,7 @@ const KNOWN_ADDRESSES = new Map([
   ['0x111111125421ca6dc452d289314280a0f8842a65', { name: '1inch Aggregation Router v6', protocol: '1inch', role: 'router' }],
   ['0x1111111254eeb25477b68fb85ed929f73a960582', { name: '1inch Aggregation Router v5', protocol: '1inch', role: 'router' }],
   ['0xdef1c0ded9bec7f1a1670819833240f027b25eff', { name: '0x Exchange Proxy', protocol: '0x', role: 'router' }],
-  ['0x9008d19f58aabd9ed0d60971565aa8510560ab41', { name: 'CoW Protocol Settlement', protocol: 'CoW Swap', role: 'router' }],
+  ['0x9008d19f58aabd9ed0d60971565aa8510560ab41', { name: 'CoW Protocol Settlement', protocol: 'CoW Swap', role: 'router', solver: true }],
   ['0x881d40237659c251811cec9c364ef91dc08d300c', { name: 'MetaMask Swap Router', protocol: 'MetaMask Swap', role: 'router' }],
   ['0x6131b5fae19ea4f9d964eac0408e4408b66337b5', { name: 'KyberSwap Router', protocol: 'KyberSwap', role: 'router' }],
   ['0xdef171fe48cf0115b1d80b88dc8eab59176fee57', { name: 'ParaSwap Augustus', protocol: 'ParaSwap', role: 'router' }],
@@ -166,10 +166,10 @@ const KNOWN_ADDRESSES = new Map([
   // Staking & Bridges
   ['0xae7ab96520de3a18e5e111b5eaab095312d7fe84', { name: 'Lido stETH', protocol: 'Lido', role: 'staking' }],
   ['0x888888888889758f76e7103c6cbf23abbf58f946', { name: 'Pendle Router', protocol: 'Pendle', role: 'defi' }],
-  ['0x5c7bcd6e7de5423a257d81b442095a1a6ced35c5', { name: 'Across SpokePool', protocol: 'Across', role: 'bridge' }],
-  ['0x09aea4b2242abc8bb4bb78d537a67a245a7bec64', { name: 'Across SpokePool', protocol: 'Across', role: 'bridge' }],
-  ['0xe35e9842fceaca96570b734083f4a58e8f7c5f2a', { name: 'Across SpokePool', protocol: 'Across', role: 'bridge' }],
-  ['0x4e8e101924ede233c13e2d8622dc8aed2872d505', { name: 'Across SpokePool', protocol: 'Across', role: 'bridge' }],
+  ['0x5c7bcd6e7de5423a257d81b442095a1a6ced35c5', { name: 'Across SpokePool', protocol: 'Across', role: 'bridge', solver: true }],
+  ['0x09aea4b2242abc8bb4bb78d537a67a245a7bec64', { name: 'Across SpokePool', protocol: 'Across', role: 'bridge', solver: true }],
+  ['0xe35e9842fceaca96570b734083f4a58e8f7c5f2a', { name: 'Across SpokePool', protocol: 'Across', role: 'bridge', solver: true }],
+  ['0x4e8e101924ede233c13e2d8622dc8aed2872d505', { name: 'Across SpokePool', protocol: 'Across', role: 'bridge', solver: true }],
   // Major CEX Hot Wallets (publicly labeled on Etherscan/BscScan)
   ['0x28c6c06298d514db089934071355e5743bf21d60', { name: 'Binance 14', protocol: 'Binance', role: 'cex' }],
   ['0x21a31ee1afc51d94c2efccaa2092ad1028285549', { name: 'Binance 15', protocol: 'Binance', role: 'cex' }],
@@ -205,8 +205,43 @@ export function analyzeReceipt(chain, address, tx, rc, existingLegs, peer, quote
   const logs = (rc?.logs || []).filter((l) => !l.removed && l.topics?.length)
   const wLower = address.toLowerCase()
   const pLower = (peer || '').toLowerCase()
+  const txFrom = (tx?.from || '').toLowerCase()
   const toLower = (tx?.to || '').toLowerCase()
   const wrapped = WRAPPED_NATIVE[chain]
+
+  const peerInfo = addressInfo(pLower)
+  const toInfo = addressInfo(toLower)
+  const fromInfo = addressInfo(txFrom)
+  const hasOutflow = existingLegs.some((l) => l.raw < 0n)
+  const isSelfInitiated = !tx || txFrom === wLower || toLower === wLower
+  const isSolverSettlement = Boolean(peerInfo?.solver || toInfo?.solver || fromInfo?.solver)
+  const passiveThirdPartyInflow = !hasOutflow && !isSelfInitiated
+
+  const transfers = logs
+    .filter((l) => l.topics.length === 3 && l.topics[0].toLowerCase() === TRANSFER_TOPIC && /^0x[0-9a-f]{64}$/i.test(l.data))
+    .map((l, idx) => ({
+      idx,
+      token: l.address.toLowerCase(),
+      from: addrFromTopic(l.topics[1]),
+      to: addrFromTopic(l.topics[2]),
+      val: BigInt(l.data),
+    }))
+    .filter((t) => t.val > 0n)
+
+  // Detect third-party buy-and-airdrop spray: sender distributes same token to >= 3 recipients in one tx
+  const isMassAirdrop =
+    passiveThirdPartyInflow &&
+    existingLegs.length === 1 &&
+    Boolean(pLower) &&
+    new Set(
+      transfers
+        .filter((t) => t.token === existingLegs[0].id.toLowerCase() && t.from === pLower)
+        .map((t) => t.to),
+    ).size >= 3
+
+  // A pure passive inflow initiated by a third party is only a swap/buy if settled by a verified solver/intent router
+  // (e.g. Relay Router / CoW Settlement) and NOT a batch airdrop spray.
+  const canInferPassiveSwap = !passiveThirdPartyInflow || (isSolverSettlement && !isMassAirdrop)
 
   let hasSwap = false
   let swapProtocol = ''
@@ -217,44 +252,48 @@ export function analyzeReceipt(chain, address, tx, rc, existingLegs, peer, quote
   let knownProtocol = ''
   let routerProtocol = ''
 
-  const peerInfo = addressInfo(pLower)
-  const toInfo = addressInfo(toLower)
   if (peerInfo?.protocol) routerProtocol = peerInfo.protocol
-  else if (toInfo?.protocol) routerProtocol = toInfo.protocol
+  else if (toInfo?.protocol && !passiveThirdPartyInflow) routerProtocol = toInfo.protocol
+
+  const logMentionsWallet = (l, emitter) =>
+    l.topics.some((t) => addrFromTopic(t) === wLower) ||
+    (l.data || '').toLowerCase().includes(wLower.slice(2)) ||
+    emitter === pLower
 
   for (const l of logs) {
     const t0 = l.topics[0].toLowerCase()
     const emitter = (l.address || '').toLowerCase()
     const eInfo = addressInfo(emitter)
-    if (eInfo?.protocol && !knownProtocol) knownProtocol = eInfo.protocol
+    if (eInfo?.protocol && !knownProtocol && (!passiveThirdPartyInflow || logMentionsWallet(l, emitter)))
+      knownProtocol = eInfo.protocol
 
-    if (SWAP_TOPICS.has(t0)) {
+    if (SWAP_TOPICS.has(t0) && canInferPassiveSwap) {
       hasSwap = true
       if (!swapProtocol || SWAP_TOPICS.get(t0) === 'PF') swapProtocol = SWAP_TOPICS.get(t0)
     }
-    if (BORROW_TOPICS.has(t0) && !hasBorrow) hasBorrow = BORROW_TOPICS.get(t0)
-    if (REPAY_TOPICS.has(t0) && !hasRepay) hasRepay = REPAY_TOPICS.get(t0)
-    if (LIQUIDATE_TOPICS.has(t0) && !hasLiquidate) hasLiquidate = LIQUIDATE_TOPICS.get(t0)
-    if (DEPOSIT_TOPICS.has(t0) && !hasDeposit) hasDeposit = DEPOSIT_TOPICS.get(t0)
-    if (WITHDRAW_TOPICS.has(t0) && !hasWithdraw) hasWithdraw = WITHDRAW_TOPICS.get(t0)
-    if (STAKE_TOPICS.has(t0) && !hasStake) hasStake = STAKE_TOPICS.get(t0)
-    if (UNSTAKE_TOPICS.has(t0) && !hasUnstake) hasUnstake = UNSTAKE_TOPICS.get(t0)
-    if (LP_ADD_TOPICS.has(t0) && !hasLpAdd) hasLpAdd = LP_ADD_TOPICS.get(t0)
-    if (LP_REMOVE_TOPICS.has(t0) && !hasLpRemove) hasLpRemove = LP_REMOVE_TOPICS.get(t0)
+    const walletTargeted = !passiveThirdPartyInflow || logMentionsWallet(l, emitter)
+    if (BORROW_TOPICS.has(t0) && !hasBorrow && walletTargeted) hasBorrow = BORROW_TOPICS.get(t0)
+    if (REPAY_TOPICS.has(t0) && !hasRepay && walletTargeted) hasRepay = REPAY_TOPICS.get(t0)
+    if (LIQUIDATE_TOPICS.has(t0) && !hasLiquidate && walletTargeted) hasLiquidate = LIQUIDATE_TOPICS.get(t0)
+    if (DEPOSIT_TOPICS.has(t0) && !hasDeposit && walletTargeted) hasDeposit = DEPOSIT_TOPICS.get(t0)
+    if (WITHDRAW_TOPICS.has(t0) && !hasWithdraw && walletTargeted) hasWithdraw = WITHDRAW_TOPICS.get(t0)
+    if (STAKE_TOPICS.has(t0) && !hasStake && walletTargeted) hasStake = STAKE_TOPICS.get(t0)
+    if (UNSTAKE_TOPICS.has(t0) && !hasUnstake && walletTargeted) hasUnstake = UNSTAKE_TOPICS.get(t0)
+    if (LP_ADD_TOPICS.has(t0) && !hasLpAdd && walletTargeted) hasLpAdd = LP_ADD_TOPICS.get(t0)
+    if (LP_REMOVE_TOPICS.has(t0) && !hasLpRemove && walletTargeted) hasLpRemove = LP_REMOVE_TOPICS.get(t0)
     if (CLAIM_TOPICS.has(t0) && !hasClaim) {
       // Ensure claim relates to this wallet when indexed/encoded or single-recipient claim
       const claimHit =
-        l.topics.some((t) => addrFromTopic(t) === wLower) ||
-        (l.data || '').toLowerCase().includes(wLower.slice(2)) ||
-        emitter === pLower ||
+        logMentionsWallet(l, emitter) ||
         toLower === wLower ||
-        (tx?.from || '').toLowerCase() === wLower
+        txFrom === wLower
       if (claimHit) hasClaim = CLAIM_TOPICS.get(t0)
     }
-    if (BRIDGE_TOPICS.has(t0) && !hasBridge) hasBridge = BRIDGE_TOPICS.get(t0)
-    if (t0 === V2_SYNC) hasSync = true
-    if (t0 === V2_MINT) hasV2Mint = true
-    if (t0 === V2_BURN) hasV2Burn = true
+    if (BRIDGE_TOPICS.has(t0) && !hasBridge && (walletTargeted || isSolverSettlement))
+      hasBridge = BRIDGE_TOPICS.get(t0)
+    if (t0 === V2_SYNC && !passiveThirdPartyInflow) hasSync = true
+    if (t0 === V2_MINT && !passiveThirdPartyInflow) hasV2Mint = true
+    if (t0 === V2_BURN && !passiveThirdPartyInflow) hasV2Burn = true
     if (wrapped && emitter === wrapped) {
       if (t0 === WETH_DEPOSIT) wethDeposit += parseUint(l.data)
       if (t0 === WETH_WITHDRAWAL) wethWithdrawal += parseUint(l.data)
@@ -266,20 +305,10 @@ export function analyzeReceipt(chain, address, tx, rc, existingLegs, peer, quote
 
   // Reconstruct missing swap counter-leg for single-sided wallet movement when DEX Swap occurred
   let counterLeg = null
-  if (hasSwap && existingLegs.length === 1) {
+  if (hasSwap && canInferPassiveSwap && existingLegs.length === 1) {
     const leg0 = existingLegs[0]
     const isOut = leg0.raw < 0n
     const token0 = leg0.id.toLowerCase()
-    const transfers = logs
-      .filter((l) => l.topics.length === 3 && l.topics[0].toLowerCase() === TRANSFER_TOPIC && /^0x[0-9a-f]{64}$/i.test(l.data))
-      .map((l, idx) => ({
-        idx,
-        token: l.address.toLowerCase(),
-        from: addrFromTopic(l.topics[1]),
-        to: addrFromTopic(l.topics[2]),
-        val: BigInt(l.data),
-      }))
-      .filter((t) => t.val > 0n)
 
     if (isOut) {
       // Wallet sent token0 -> router/peer; look for payout arriving back at peer (settlement swap) or WETH/WBNB unwrap
@@ -303,7 +332,7 @@ export function analyzeReceipt(chain, address, tx, rc, existingLegs, peer, quote
       const pick = quoteHit || candidates[0]
       if (pick) {
         counterLeg = { id: pick.token, raw: -pick.val, inferred: true }
-      } else if (wethDeposit > 0n && wethDeposit > wethWithdrawal && token0 !== 'native') {
+      } else if (isSelfInitiated && wethDeposit > 0n && wethDeposit > wethWithdrawal && token0 !== 'native') {
         counterLeg = { id: 'native', raw: -(wethDeposit - wethWithdrawal), inferred: true }
       }
     }
