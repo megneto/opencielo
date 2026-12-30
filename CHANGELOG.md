@@ -2,6 +2,18 @@
 
 All notable changes to `opencielo` are documented in this file.
 
+## 2026-12-30 (Update 5) — Swap USD Execution Price, Non-Archive Metadata Fallback & Full Label i18n
+
+### Fixed
+- **Protocol & counterparty labels now follow the active UI language** (`src/classify.js`, `web/i18n.js`, `web/app.js`):
+  - Replaced hardcoded Chinese canonical labels in `src/classify.js` (`PF 结算路由`, `Flap 分红合约`, `Flap 分红`, `Staking 奖励`, `Aave 奖励`, `空投/领奖`, `LP 手续费领取`, `经由 ... 成交结算`) with clean English equivalents (`PF Settlement Router`, `Flap Dividend Distributor`, `Settled via ...`, etc.).
+  - Added bidirectional label/note translation in `web/i18n.js` (`translateBackendText`) and wired it across Live Feed rows, Transaction Details, and in-app Trade Toasts so both new and historical events switch seamlessly between English, Simplified/Traditional Chinese, and all supported languages.
+- **Swap USD execution price & non-archive RPC token pricing** (`web/app.js`, `web/i18n.js`, `web/style.css`, `src/evm.js`):
+  - Added automatic per-token USD execution price calculation and display (`@ $110.59/wTAO`, `@ $1,574.55/ETH`, etc.) for `Buy`, `Sell`, and `Swap` events in Live Feed rows, Transaction Details (meta pill + `Swap Price` row), and Trade Toasts.
+  - Added automatic `'latest'` block fallback in `src/evm.js` `token()` when `eth_call` at a historical block height fails on non-archive RPCs (such as Robinhood Chain during catch-up), preventing `raw` unpriced amounts so DefiLlama/DexScreener USD valuation succeeds reliably (`50/50` tests passing).
+
+---
+
 ## 2026-12-30 (Update 4) — Horizon Brand Identity & Icon Rollout
 
 ### Changed

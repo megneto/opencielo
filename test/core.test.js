@@ -413,7 +413,7 @@ test('router/cross-chain swaps, Flap dividends, and Aave borrow/repay are classi
   const [sellEv] = await decode('bsc', new Set([a]), { from: b, to: a, value: '0x0', input: '0x' }, sellRc, time, sym)
   assert.equal(sellEv.kind, 'sell')
   assert.equal(sellEv.protocol, 'PF')
-  assert.equal(sellEv.peerLabel, 'PF 结算路由')
+  assert.equal(sellEv.peerLabel, 'PF Settlement Router')
   assert.equal(sellEv.legs.length, 2)
   assert.equal(sellEv.legs[0].symbol, 'MEME')
   assert.equal(sellEv.legs[1].symbol, 'USDC')
@@ -452,7 +452,7 @@ test('router/cross-chain swaps, Flap dividends, and Aave borrow/repay are classi
   }
   const [claimEv] = await decode('bsc', new Set([a]), { from: b, to: flapDist, value: '0x0', input: '0x' }, claimRc, time, sym)
   assert.equal(claimEv.kind, 'claim')
-  assert.equal(claimEv.peerLabel, 'Flap 分红合约')
+  assert.equal(claimEv.peerLabel, 'Flap Dividend Distributor')
 
   // 4. Aave V3 Borrow & Repay
   const borrowTopic = '0x' + (await import('../src/vendor/js-sha3.cjs')).default.keccak256('Borrow(address,address,address,uint256,uint8,uint256,uint16)')
@@ -956,11 +956,15 @@ test('UI i18n defaults to English, sorts languages alphabetically, and translate
   assert.equal(i18n.t('pageFeed'), 'Live Feed')
   assert.equal(i18n.actionLabel('buy'), 'Buy')
   assert.equal(i18n.translateBackendText('eth_getLogs · 请求过快 (HTTP 429)'), 'eth_getLogs · Rate limited (HTTP 429)')
+  assert.equal(i18n.translateBackendText('PF 结算路由'), 'PF Settlement Router')
+  assert.equal(i18n.translateBackendText('经由 PF 成交结算'), 'Settled via PF')
 
   i18n.setLang('zh-CN')
   assert.equal(i18n.t('pageFeed'), '实时动态')
   assert.equal(i18n.actionLabel('buy'), '买入')
   assert.equal(i18n.translateBackendText('区块扫描'), '区块扫描')
+  assert.equal(i18n.translateBackendText('PF Settlement Router'), 'PF 结算路由')
+  assert.equal(i18n.translateBackendText('Settled via PF'), '经由 PF 成交结算')
 
   i18n.setLang('ja')
   assert.equal(i18n.t('pageFeed'), 'ライブフィード')

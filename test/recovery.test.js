@@ -194,3 +194,18 @@ test('Robinhood defaults to batch logs mode and flags eth_getLogs range limits w
   // Node must NOT be cooled down after rangeLimit error
   assert.equal(await rpc('eth_blockNumber'), '0x1')
 })
+test('token metadata falls back to latest block on non-archive RPCs', async () => {
+  const { token } = await import('../src/evm.js')
+  const calls = []
+  const rpc = async (m, p) => {
+    calls.push(p[1])
+    if (p[1] !== 'latest') throw Error('historical state is not available')
+    return p[0].data === '0x313ce567'
+      ? '0x' + (6).toString(16).padStart(64, '0')
+      : '0x' + Buffer.from('USDG').toString('hex').padEnd(64, '0')
+  }
+  const meta = await token('robin', '0x5fc5360d0400a0fd4f2af552add042d716f1d168', rpc, '0x8e36000')
+  assert.equal(meta.d, 6)
+  assert.equal(meta.symbol, 'USDG')
+  assert.ok(calls.includes('latest'))
+})

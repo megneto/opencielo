@@ -94,12 +94,12 @@ const V2_MINT = topic('Mint(address,uint256,uint256)')
 const V2_BURN = topic('Burn(address,uint256,uint256,address)')
 
 const CLAIM_TOPICS = new Map([
-  [topic('FlapDividendDistributed(address,address,uint256)'), 'Flap 分红'],
-  [topic('RewardPaid(address,uint256)'), 'Staking 奖励'],
-  [topic('RewardsClaimed(address,address,address,uint256)'), 'Aave 奖励'],
-  [topic('Claimed(uint256,address,uint256)'), '空投/领奖'],
-  [topic('Claimed(address,uint256)'), '空投/领奖'],
-  [topic('Collect(uint256,address,uint256,uint256)'), 'LP 手续费领取'],
+  [topic('FlapDividendDistributed(address,address,uint256)'), 'Flap Dividend'],
+  [topic('RewardPaid(address,uint256)'), 'Staking Reward'],
+  [topic('RewardsClaimed(address,address,address,uint256)'), 'Aave Reward'],
+  [topic('Claimed(uint256,address,uint256)'), 'Airdrop / Claim'],
+  [topic('Claimed(address,uint256)'), 'Airdrop / Claim'],
+  [topic('Collect(uint256,address,uint256,uint256)'), 'LP Fee Collect'],
 ])
 
 const BRIDGE_TOPICS = new Map([
@@ -116,8 +116,8 @@ const BRIDGE_TOPICS = new Map([
 const KNOWN_ADDRESSES = new Map([
   // Observed & verified from live feeds
   ['0x0729e2a4716d9f7dd17858d5d504426d228697f7', { name: 'Relay Router', protocol: 'Relay', role: 'router', solver: true }],
-  ['0x836b336fca26913176efc45a5a6e5e72cd7bd13b', { name: 'PF 结算路由', protocol: 'PF', role: 'router', solver: true }],
-  ['0x12ff3eca831cc78c1c96729ce52e7a95f0ae1452', { name: 'Flap 分红合约', protocol: 'Flap', role: 'claim' }],
+  ['0x836b336fca26913176efc45a5a6e5e72cd7bd13b', { name: 'PF Settlement Router', protocol: 'PF', role: 'router', solver: true }],
+  ['0x12ff3eca831cc78c1c96729ce52e7a95f0ae1452', { name: 'Flap Dividend Distributor', protocol: 'Flap', role: 'claim' }],
   ['0x3e62e6b1d3f22408f24f052b5451cdaee061badc', { name: '0x BnbSettler', protocol: '0x', role: 'router' }],
   ['0x0000000000001ff3684f28c67538d4d072c22734', { name: '0x AllowanceHolder', protocol: '0x', role: 'router' }],
   ['0x28e2ea090877bf75740558f6bfb36a5ffee9e9df', { name: 'Uniswap V4 PoolManager', protocol: 'Uniswap V4', role: 'dex' }],
@@ -397,7 +397,7 @@ export function analyzeReceipt(chain, address, tx, rc, existingLegs, peer, quote
   // Add helpful protocol context when peer is a known CEX or protocol
   const peerLabel = peerInfo?.name || ''
   if (!protocol && peerInfo?.protocol) protocol = peerInfo.protocol
-  if (counterLeg && protocol) note = `经由 ${protocol} 成交结算`
+  if (counterLeg && protocol) note = `Settled via ${protocol}`
 
   return { kindOverride, protocol, peerLabel, counterLeg, note }
 }

@@ -1584,7 +1584,8 @@ form label.check {
   background: #2b244c;
   color: #b5a6ff;
 }
-.mcTag {
+.mcTag,
+.priceTag {
   color: var(--ink);
   font-weight: 500;
 }

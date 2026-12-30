@@ -221,6 +221,48 @@ const usd = (v) =>
     : v > 0 && v < 0.01
       ? '< $0.01'
       : '$' + v.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 })
+const STABLE_SYMBOLS = new Set([
+  'USDC',
+  'USDT',
+  'USDT0',
+  'USD₮0',
+  'USDG',
+  'DAI',
+  'USDE',
+  'FDUSD',
+  'USD1',
+  'USDS',
+  'PYUSD',
+  'BUSD',
+])
+function fmtUnitPrice(p) {
+  const n = Number(p)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  if (n >= 1000) return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  if (n >= 1) return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+  if (n >= 0.01) return '$' + n.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
+  if (n >= 0.0001) return '$' + n.toFixed(6).replace(/0+$/, '')
+  return '$' + n.toPrecision(4)
+}
+function swapExecPrice(e) {
+  if (!['buy', 'sell', 'swap'].includes(e?.kind) || e.usd == null || !(Number(e.usd) > 0)) return null
+  const legs = (e.legs || []).filter((l) => {
+    const q = Math.abs(Number(l.amount))
+    return Number.isFinite(q) && q > 0
+  })
+  if (!legs.length) return null
+  const isStable = (l) => STABLE_SYMBOLS.has(String(l.symbol || '').toUpperCase())
+  const leg =
+    legs.find((l) => !l.quote && !isStable(l)) ||
+    legs.find((l) => !isStable(l)) ||
+    legs.find((l) => !l.quote) ||
+    legs[0]
+  if (!leg) return null
+  const qty = Math.abs(Number(leg.amount))
+  const price = Number(e.usd) / qty
+  if (!Number.isFinite(price) || price <= 0) return null
+  return { symbol: leg.symbol, price, formatted: fmtUnitPrice(price) }
+}
 function compactUsd(v) {
   const n = Number(v)
   if (!Number.isFinite(n) || n <= 0) return ''
@@ -256,10 +298,12 @@ function showTradeToast(e) {
     .slice(0, 2)
     .map((l) => `${String(l.amount).replace(/^-/, '')} ${l.symbol}`)
     .join(' → ')
+  const execP = swapExecPrice(e)
+  const protoText = translateBackendText(e.protocol)
   card.innerHTML = `<button type="button" class="tToastBody" data-act="openToast" data-v="${esc(String(e.id))}">
     <div class="line">${chainLogo(e.chain)}<strong>${esc(e.label || short(e.address))}</strong><span class="badge ${e.kind}">${esc(actionLabel(e.kind))}</span>${e.watchHit ? `<em class="signalTag watchHit">${esc(t('watchHit'))}</em>` : ''}${e.firstBuy ? `<em class="signalTag firstBuy">${esc(t('firstBuy'))}</em>` : ''}</div>
     <div class="tToastMain">${esc(legsText)}</div>
-    <small>${e.usd != null ? t('approx') + usd(e.usd) : t('noPrice')}${e.protocol ? ' · ' + esc(e.protocol) : ''}${e.mc ? ' · MC ' + compactUsd(e.mc) : ''}</small>
+    <small>${e.usd != null ? t('approx') + usd(e.usd) : t('noPrice')}${execP ? ' · @ ' + esc(execP.formatted + '/' + execP.symbol) : ''}${protoText ? ' · ' + esc(protoText) : ''}${e.mc ? ' · MC ' + compactUsd(e.mc) : ''}</small>
   </button><button type="button" class="bare square tToastClose" aria-label="${esc(t('closeAlert'))}">${icon('close', 14)}</button>`
   card.querySelector('.tToastClose').onclick = () => card.remove()
   host.prepend(card)
@@ -447,24 +491,30 @@ function timeline() {
             const e = rows[i]
             const auth = isAllowance(e)
             const token = e.legs[0]
-            const peerName = e.peerLabel || short(e.peer)
+            const peerLabel = translateBackendText(e.peerLabel)
+            const protoText = translateBackendText(e.protocol)
+            const peerName = peerLabel || short(e.peer)
             const peerAction =
               e.kind === 'in' || e.kind === 'claim' || e.kind === 'withdraw' || e.kind === 'borrow' || e.kind === 'unstake'
                 ? t('peerFrom')
                 : e.kind === 'out' || e.kind === 'deposit' || e.kind === 'repay' || e.kind === 'stake'
                   ? t('peerTo')
-                  : e.peerLabel
+                  : peerLabel
                     ? t('peerVia')
                     : t('peerInteract')
             const peer = auth
               ? `<span class="peer" title="${esc(token.id)}">${esc(t('tokenContract'))} <b class="mono">${esc(token.id)}</b></span>`
               : e.peer
-                ? `<span class="peer" title="${esc(e.peer)}">${esc(peerAction)} <b class="${e.peerLabel ? 'peerTag' : ''}">${esc(peerName)}</b></span>`
+                ? `<span class="peer" title="${esc(e.peer)}">${esc(peerAction)} <b class="${peerLabel ? 'peerTag' : ''}">${esc(peerName)}</b></span>`
                 : ''
             const primary = primaryTokenLeg(e)
             const charts = !auth && primary ? tokenChartUrls(e.chain, primary.id) : null
             const extHtml = charts
               ? `<span class="extLinks">${charts.gmgn ? `<a href="${charts.gmgn}" target="_blank" rel="noreferrer" data-ext="1" title="${esc(t('gmgnTip'))}">GMGN</a>` : ''}<a href="${charts.dexscreener}" target="_blank" rel="noreferrer" data-ext="1" title="${esc(t('dexsTip'))}">DexS</a></span>`
+              : ''
+            const execP = swapExecPrice(e)
+            const priceText = execP
+              ? ` · <span class="priceTag">@ ${esc(execP.formatted)}/${esc(execP.symbol)}</span>`
               : ''
             const mcText = e.mc ? ` · <span class="mcTag">MC ${compactUsd(e.mc)}</span>` : ''
             const ageText = e.tokenCreated
@@ -490,7 +540,7 @@ function timeline() {
                   .map((l) => amount(l, e.chain))
                   .join(e.kind === 'multi' ? ' · ' : icon('arrow', 15))
           }${e.legs.length > 2 ? ' +' + (e.legs.length - 2) : ''}${signalHtml}${peer}</span>
-          <small>${auth ? `${esc(t('spenderLabel'))}${e.peerLabel ? '<b class="proto">' + esc(e.peerLabel) + '</b> · ' : ''}<span class="mono spender">${esc(e.peer)}</span>` : estimate(e) + (e.protocol ? ' · <b class="proto">' + esc(e.protocol) + '</b>' : '') + mcText + ageText}${e.early ? esc(t('earlyBlock')) : ''}${extHtml}</small></span>
+          <small>${auth ? `${esc(t('spenderLabel'))}${peerLabel ? '<b class="proto">' + esc(peerLabel) + '</b> · ' : ''}<span class="mono spender">${esc(e.peer)}</span>` : estimate(e) + priceText + (protoText ? ' · <b class="proto">' + esc(protoText) + '</b>' : '') + mcText + ageText}${e.early ? esc(t('earlyBlock')) : ''}${extHtml}</small></span>
           <span class="stamp"><time data-time="${e.time}">${ago(e.time)}</time><small>${time(e.time)}</small></span>
           <span class="network" title="${networks[e.chain][0]}" aria-label="${networks[e.chain][0]}">${chainLogo(e.chain)}</span></button>`
           })
@@ -1322,22 +1372,27 @@ function details(e) {
     `<a class="mono" href="${base}/${path}/${encodeURIComponent(id)}" target="_blank" rel="noreferrer">${esc(id)} ${icon('external', 13)}</a>`
   const primary = primaryTokenLeg(e)
   const charts = !auth && primary ? tokenChartUrls(e.chain, primary.id) : null
+  const execP = swapExecPrice(e)
+  const peerLabel = translateBackendText(e.peerLabel)
+  const protoText = translateBackendText(e.protocol)
+  const noteText = translateBackendText(e.note)
   const metaBits = [
     e.watchHit ? t('detailWatchHit') : '',
     e.firstBuy ? t('detailFirstBuy') : '',
     e.multiBuys >= 2 ? t('detailMultiBuy', { n: e.multiBuys }) : '',
+    execP ? t('detailPrice', { p: execP.formatted, sym: execP.symbol }) : '',
     e.mc ? t('detailMc', { v: compactUsd(e.mc) }) : '',
     e.tokenCreated ? t('detailAge', { v: tokenAge(e.tokenCreated, e.time) }) : '',
   ].filter(Boolean)
   modal(
     t('txDetailsTitle'),
     identity(e) +
-      `<p>${networks[e.chain][0]} · ${time(e.time)} · ${esc(actionLabel(e.kind))}${e.protocol ? ' · ' + esc(e.protocol) : ''}${auth ? ' · ' + esc(t('allowanceChangeOnly')) : ' · ' + estimate(e)}</p>` +
+      `<p>${networks[e.chain][0]} · ${time(e.time)} · ${esc(actionLabel(e.kind))}${protoText ? ' · ' + esc(protoText) : ''}${auth ? ' · ' + esc(t('allowanceChangeOnly')) : ' · ' + estimate(e)}${execP ? ' · @ ' + esc(execP.formatted + '/' + execP.symbol) : ''}</p>` +
       (metaBits.length ? `<div class="line detailMeta">${metaBits.map((b) => `<span class="metaPill">${esc(b)}</span>`).join('')}</div>` : '') +
       (charts
         ? `<div class="line detailLinks">${charts.gmgn ? `<a class="extBtn" href="${charts.gmgn}" target="_blank" rel="noreferrer">${esc(t('viewOnGmgn'))} ${icon('external', 13)}</a>` : ''}<a class="extBtn" href="${charts.dexscreener}" target="_blank" rel="noreferrer">${esc(t('viewOnDexs'))} ${icon('external', 13)}</a></div>`
         : '') +
-      (e.note ? `<p>${esc(e.note)}</p>` : '') +
+      (noteText ? `<p>${esc(noteText)}</p>` : '') +
       (e.early ? `<p>${esc(t('earlyBlockDetail'))}</p>` : '') +
       (e.historical
         ? `<p>${esc(t('historicalBackfill'))}</p>`
@@ -1350,7 +1405,7 @@ function details(e) {
       (auth
         ? `<div class="item"><b>${esc(e.unlimited ? t('unlimitedApprove') : t('newAllowance'))} · ${esc(e.legs[0].symbol)}</b><p class="mono">${esc(e.legs[0].amount)}</p>
       ${esc(t('tokenContract'))}<div class="line">${link(e.legs[0].id, 'token')}${small('copy', 'copy', t('copyTokenContract'), e.legs[0].id)}</div>
-      ${esc(t('spenderDetail'))}${e.peerLabel ? ' · ' + esc(e.peerLabel) : ''}<div class="line">${link(e.peer, 'address')}${small('copy', 'copy', t('copySpender'), e.peer)}</div></div>`
+      ${esc(t('spenderDetail'))}${peerLabel ? ' · ' + esc(peerLabel) : ''}<div class="line">${link(e.peer, 'address')}${small('copy', 'copy', t('copySpender'), e.peer)}</div></div>`
         : e.legs
             .map(
               (l) =>
@@ -1358,15 +1413,16 @@ function details(e) {
             )
             .join('')) +
       (e.id > 0
-        ? `<p>${!auth && e.peer ? (e.peerLabel ? esc(t('peerProtocolLabel')) + '<b>' + esc(e.peerLabel) + '</b><br>' : esc(t('singlePeerAddr')) + '<br>') + link(e.peer, 'address') + '<br>' : ''}${esc(t('txHash'))} · #${e.height}<br>${link(e.hash, 'tx')}</p>`
+        ? `<p>${!auth && e.peer ? (peerLabel ? esc(t('peerProtocolLabel')) + '<b>' + esc(peerLabel) + '</b><br>' : esc(t('singlePeerAddr')) + '<br>') + link(e.peer, 'address') + '<br>' : ''}${esc(t('txHash'))} · #${e.height}<br>${link(e.hash, 'tx')}</p>`
         : '') +
       (auth
         ? `<p>${esc(t('allowanceNote'))}</p>`
         : (e.id > 0
             ? e.priceTime && e.usd != null
-              ? `<div class="item"><b>${esc(t('refValuation'))} · $${esc(String(e.usd))}</b>
+              ? `<div class="item"><b>${esc(t('refValuation'))} · ${esc(usd(e.usd))}</b>
+          ${execP ? `<small>${esc(t('swapPrice'))} · <b>${esc(execP.formatted)} / ${esc(execP.symbol)}</b></small>` : ''}
           <small>${esc(e.priceSource || 'DefiLlama')} · ${esc(e.pricePool ? t('queryTime') : t('quoteTime'))} ${time(e.priceTime)}</small>
-          <small>${esc(t('pricedAsset'))} · ${esc(e.pricedId)}</small>${e.unitPrice ? `<small>${esc(t('unitPrice'))} · $${esc(String(e.unitPrice))}</small>` : ''}
+          <small>${esc(t('pricedAsset'))} · ${esc(e.pricedId)}</small>${e.unitPrice ? `<small>${esc(t('unitPrice'))} · ${esc(fmtUnitPrice(e.unitPrice))}</small>` : ''}
           ${
             e.pricePool
               ? `<small>${esc(e.pricePool.dex)} · ${esc(t('poolLiquidity'))} ${usd(e.pricePool.liquidity)}</small>

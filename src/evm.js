@@ -9,7 +9,14 @@ const metadata = new Map()
 export async function token(chain, id, rpc, height) {
   const key = chain + id
   if ((metadata.get(key)?.until || 0) > Date.now()) return metadata.get(key).promise
-  const call = (data) => rpc('eth_call', [{ to: id, data }, height])
+  const call = async (data) => {
+    try {
+      return await rpc('eth_call', [{ to: id, data }, height])
+    } catch (e) {
+      if (height === 'latest') throw e
+      return rpc('eth_call', [{ to: id, data }, 'latest'])
+    }
+  }
   const entry = { until: Date.now() + 3600000 }
   entry.promise = (async () => {
     let d = null,

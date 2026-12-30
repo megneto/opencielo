@@ -394,6 +394,8 @@ const EN = {
   quoteTime: 'Quoted at',
   pricedAsset: 'Priced Asset',
   unitPrice: 'Unit Price',
+  swapPrice: 'Swap Price',
+  detailPrice: 'Price {p}/{sym}',
   poolLiquidity: 'Pool Liquidity',
   poolAddress: 'Pool Address',
   poolPriceCaveat: 'Estimated from pool spot quote without slippage or token tax. Actual execution may be lower in thin pools.',
@@ -810,6 +812,8 @@ const ZH_CN = {
   quoteTime: '报价时间',
   pricedAsset: '计价资产',
   unitPrice: '单价',
+  swapPrice: '成交均价',
+  detailPrice: '成交价 {p}/{sym}',
   poolLiquidity: '池流动性',
   poolAddress: '池地址',
   poolPriceCaveat: '按查询时的池报价估算，未计滑点和代币税。池流动性有限时，实际可卖出金额可能明显更低。',
@@ -1709,6 +1713,13 @@ export function translateDemoGroup(name) {
 }
 
 const BACKEND_PHRASES = [
+  ['PF 结算路由', 'PF Settlement Router'],
+  ['Flap 分红合约', 'Flap Dividend Distributor'],
+  ['Flap 分红', 'Flap Dividend'],
+  ['Staking 奖励', 'Staking Reward'],
+  ['Aave 奖励', 'Aave Reward'],
+  ['空投/领奖', 'Airdrop / Claim'],
+  ['LP 手续费领取', 'LP Fee Collect'],
   ['自定义节点 ', 'Custom RPC '],
   ['区块扫描', 'Block Scan'],
   ['历史回补', 'Historical Backfill'],
@@ -1737,11 +1748,48 @@ const BACKEND_PHRASES = [
   ['节点不支持原生币订阅，已切为日志订阅', 'Native stream unsupported; using logs'],
 ]
 
+const ZH_CN_LABELS = [
+  ['PF Settlement Router', 'PF 结算路由'],
+  ['Flap Dividend Distributor', 'Flap 分红合约'],
+  ['Flap Dividend', 'Flap 分红'],
+  ['Staking Reward', 'Staking 奖励'],
+  ['Aave Reward', 'Aave 奖励'],
+  ['Airdrop / Claim', '空投/领奖'],
+  ['LP Fee Collect', 'LP 手续费领取'],
+]
+
+const ZH_TW_LABELS = [
+  ['PF Settlement Router', 'PF 結算路由'],
+  ['PF 结算路由', 'PF 結算路由'],
+  ['Flap Dividend Distributor', 'Flap 分紅合約'],
+  ['Flap 分红合约', 'Flap 分紅合約'],
+  ['Flap Dividend', 'Flap 分紅'],
+  ['Flap 分红', 'Flap 分紅'],
+  ['Staking Reward', 'Staking 獎勵'],
+  ['Aave Reward', 'Aave 獎勵'],
+  ['Airdrop / Claim', '空投/領獎'],
+  ['LP Fee Collect', 'LP 手續費領取'],
+]
+
 export function translateBackendText(text) {
-  if (!text || currentLang === 'zh-CN' || currentLang === 'zh-TW') return text || ''
+  if (!text) return ''
   let out = String(text)
+  if (currentLang === 'zh-CN') {
+    for (const [en, zh] of ZH_CN_LABELS) {
+      if (out.includes(en)) out = out.replaceAll(en, zh)
+    }
+    return out.replace(/^Settled via (.+)$/, '经由 $1 成交结算')
+  }
+  if (currentLang === 'zh-TW') {
+    for (const [src, tw] of ZH_TW_LABELS) {
+      if (out.includes(src)) out = out.replaceAll(src, tw)
+    }
+    return out
+      .replace(/^Settled via (.+)$/, '經由 $1 成交結算')
+      .replace(/^经由 (.+?) 成交结算$/, '經由 $1 成交結算')
+  }
   for (const [zh, en] of BACKEND_PHRASES) {
     if (out.includes(zh)) out = out.replaceAll(zh, en)
   }
-  return out
+  return out.replace(/^经由 (.+?) 成交结算$/, 'Settled via $1')
 }
